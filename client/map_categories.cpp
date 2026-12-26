@@ -543,7 +543,7 @@ const char* init(uintptr_t image, uint32_t build, Log log) noexcept {
 const char* test(std::string_view what, uint32_t a, uint32_t b) noexcept {
     std::lock_guard guard(ui);
     try {
-        if (what == "enter") testEnter = true;
+        if (what == "enter") testEnter = opened.nav.inside && !opened.nav.group;
         else if (what == "back") testBack = true;
         else if (what == "row") map_heap::testRow(a, b, false);
         else if (what == "clear") map_heap::testRow(0, 0, true);
