@@ -208,9 +208,40 @@ bool ourDecode(uint32_t channel, const uint32_t* payload) {
     return true;
 }
 
+// TEST BRANCH ONLY: keeps the interface layouts the game reads, once each, in %APPDATA%\ViMP\client\uklady.
+void keepLayout(const uint8_t* data, int size, const char* ext) {
+    static std::mutex m;
+    static std::vector<uint64_t> seen;
+    if (!data || size < 8 || size > (4 << 20)) return;
+    uint64_t h = 14695981039346656037ull;
+    __try {
+        if (std::memcmp(data, "RBF0", 4) != 0) return;
+        for (int i = 0; i < size; ++i) h = (h ^ data[i]) * 1099511628211ull;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+    [&] {
+        std::lock_guard<std::mutex> hold(m);
+        if (seen.size() >= 600) return;
+        for (auto s : seen) if (s == h) { say("test: layout %016llx again", h); return; }
+        seen.push_back(h);
+        wchar_t dir[MAX_PATH]{}, path[MAX_PATH]{};
+        if (!GetEnvironmentVariableW(L"APPDATA", dir, MAX_PATH)) return;
+        swprintf_s(path, L"%s\\ViMP\\client\\uklady", dir);
+        CreateDirectoryW(path, nullptr);
+        swprintf_s(path, L"%s\\ViMP\\client\\uklady\\%016llx.rbf", dir, h);
+        HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return;
+        DWORD n = 0;
+        WriteFile(f, data, DWORD(size), &n, nullptr);
+        CloseHandle(f);
+        say("test: layout %016llx, %d bytes, %s", h, size, ext ? ext : "-");
+    }();
+}
+
 // The hooks: in whichever copy made them, calling the live copy through the hub.
 void __fastcall readDocument(void* context, void* out, const uint8_t* data, int size, const char* ext, void* x) {
     if (isPauseMenu(data, size) || (size > 0 && map_layout::which(data, static_cast<size_t>(size)) != map_layout::Screen::None)) {
+    keepLayout(data, size, ext);
+    if (isPauseMenu(data, size)) {
         BuildFn build = g_hub ? g_hub->build : nullptr;
         const uint8_t* built = nullptr;
         int builtSize = 0;
