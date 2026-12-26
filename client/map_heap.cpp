@@ -665,6 +665,43 @@ bool install(const std::vector<Tab>& tabs, const std::vector<uint32_t>& hidden,
     }), heap, rollback);
 }
 
+bool intact() noexcept {
+    if (!session.capacity || !owner() || session.writing || session.laying) return true;
+    Heap heap;
+    const auto source = heap.source();
+    Filters live{};
+    // The title may have put its own array back, or cleared and filled the one we left.
+    bool same = readFilters(heap, source, live) && live.count == session.visible.size();
+    for (uint32_t i = 0; same && i < live.count; ++i) {
+        uint32_t label = 0;
+        same = map_filter_row_key(heap, source, i, label) && label == session.visible[i].label;
+    }
+    return same || heap.faulted;
+}
+
+void renew() noexcept {
+    const auto handle = session.handle;
+    session = {};
+    session.handle = handle;
+}
+
+bool adopt() noexcept {
+    if (disabled.load() || script.load()) return false;
+    const auto id = currentScript();
+    const auto handle = id ? registeredHandle(id) : 0;
+    if (!handle) return false;
+    session = {};
+    session.handle = handle;
+    Heap heap;
+    if (!heap.source()) {
+        session = {};
+        return false;
+    }
+    script.store(id);
+    failure[0] = 0;
+    return true;
+}
+
 bool deliver(uint32_t requiredCount, void (*original)(const uint32_t*, const uint32_t*),
              const uint32_t* listener, const uint32_t* event) noexcept {
     if (!original || !requiredCount || requiredCount > session.stock) return fail("invalid stock index");
@@ -704,6 +741,18 @@ bool show(uint32_t category, uint32_t heading, const std::vector<Row>& rows,
     }), heap, rollback);
 }
 
+bool allowEnter(bool on) noexcept {
+    if (!owner() || session.writing || session.laying) return false;
+    Heap heap;
+    const auto source = heap.source();
+    // Four bools share the word at +0x2C. This one is on at the sidebar and off on the list.
+    constexpr uint64_t word = kMapVmFields + 0x2C, button = kMapVmFields + 0x2F;
+    uint32_t value = 0;
+    if (!source || !heap.read_u32(source + word, value) || (value & 0xFEFEFEFEu)) return false;
+    const uint32_t next = (value & 0x00FFFFFFu) | (on ? 0x01000000u : 0u);
+    return next == value || (heap.write_u32(source + word, next) && heap.notify_field(source + button));
+}
+
 bool restore() noexcept {
     if (!owner() || session.writing || session.laying) return false;
     if (!session.shown) return true;
@@ -713,6 +762,20 @@ bool restore() noexcept {
         const auto result = map_marker_strip_give_back(heap, heap.source(), session.shown);
         return result.ok || fail(result.error.c_str());
     }), heap, heap);
+}
+
+bool supply(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
+    if (!delegate || !owner() || session.laying || (!session.writing && !session.shown)) return false;
+    Scope guard(session.laying);
+    Heap heap;
+    return attempt([&] {
+        const auto src = heap.source();
+        if (!src || !map_marker_strip_windowed(heap, src, delegate, first, end)) return false;
+        const auto result = map_marker_strip_lay(heap, src, delegate, first, end);
+        if (!result.ok) fail(result.error.c_str());
+        testSupplied = result.ok ? 1 : -1;
+        return result.ok && !heap.faulted;
+    });
 }
 
 bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
@@ -731,5 +794,26 @@ bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
         if (heap.faulted) return completed(false, heap, heap);
         return refilled;
     });
+}
+std::string testDump(uint32_t index) {
+    if (!owner()) return "not on the map script";
+    Heap heap;
+    return map_strip_test_dump(heap, heap.source(), index);
+}
+bool testSource(uint32_t offset, uint32_t value) noexcept {
+    // One byte (a bool) and its own notice. The rest of the word stays.
+    if (!owner() || offset > 0x5F) return false;
+    Heap heap;
+    const auto src = heap.source();
+    uint32_t word = 0;
+    const auto field = src + kMapVmFields + (offset & ~3u);
+    const unsigned shift = (offset & 3) * 8;
+    if (!src || !heap.read_u32(field, word)) return false;
+    word = (word & ~(0xFFu << shift)) | ((value & 0xFF) << shift);
+    return heap.write_u32(field, word) && heap.notify_field(src + kMapVmFields + offset);
+}
+void testRow(uint32_t offset, uint32_t value, bool clear) {
+    if (clear) g_map_test_pokes.clear();
+    else if (offset <= 0x28 && !(offset & 3)) g_map_test_pokes.push_back({offset, value});
 }
 } // namespace map_heap

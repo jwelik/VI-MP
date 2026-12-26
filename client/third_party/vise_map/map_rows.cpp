@@ -2,9 +2,11 @@
 #include "map_rows.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace vise::core {
+std::vector<MapTestPoke> g_map_test_pokes;
 namespace {
 
 uint64_t array_slot(uint64_t array, uint32_t index) noexcept
@@ -179,6 +181,9 @@ bool write_strip_row(MapRowHeap& heap, const MapStripRow& row, uint64_t entry) n
     }
     if (row.kind == MapStripRowKind::Group && !heap.write_u32(entry + kMapEntryBlip, row.symbol))
         return false;
+    if (row.kind == MapStripRowKind::Group)
+        for (const auto& p : g_map_test_pokes)
+            if (!heap.write_u32(entry + kMapVmFields + p.offset, p.value)) return false;
     return heap.write_u32(entry + kMapEntryText, row.value);
 }
 
@@ -990,6 +995,64 @@ MapStripLayResult map_marker_strip_lay(
     result.ok = true;
     result.laid = changed;
     return result;
+}
+
+std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_t index)
+{
+    std::string out;
+    const auto words = [&](const char* name, uint64_t object, uint32_t bytes) {
+        out += std::string(" ") + name + ":";
+        uint32_t kind = 0u;
+        uint64_t klass = 0u, size = 0u;
+        if (!object || !heap.object_info(object, kind, klass, size)) {
+            out += "-";
+            return;
+        }
+        char text[24];
+        std::snprintf(text, sizeof text, "%08X/%X=", kind, static_cast<unsigned>(size));
+        out += text;
+        for (uint32_t at = 0u; at < bytes && kMapVmFields + at + 4u <= size; at += 4u) {
+            uint32_t value = 0u;
+            if (!heap.read_u32(object + kMapVmFields + at, value)) break;
+            std::snprintf(text, sizeof text, "%X,", value);
+            out += text;
+        }
+    };
+    StripAt at{};
+    std::string error;
+    if (!read_strip(heap, source, at, &error)) return error;
+    uint64_t entry = 0u, strip = 0u;
+    out = "row " + std::to_string(index) + "/" + std::to_string(at.count);
+    if (index < at.count) (void)heap.read_u64(array_slot(at.storage, index), entry);
+    words("entry", entry, 0x34u);
+    words("source", source, 0x60u);
+    (void)heap.read_u64(source + kMapSourceStrip, strip);
+    words("strip", strip, 0x40u);
+    return out;
+}
+
+bool map_marker_strip_windowed(
+    const MapRowHeap& heap,
+    uint64_t source,
+    uint64_t delegate_obj,
+    uint32_t start,
+    uint32_t end)
+{
+    StripAt at{};
+    if (!delegate_obj || start == end || !read_strip(heap, source, at) || end > at.count ||
+        start >= at.count || title_past(heap, at, at.count) == 0u)
+        return false;
+    const uint32_t asked = start < end ? end - start : at.count - start + end;
+    if (asked >= at.count)
+        return false;
+    for (const uint32_t i : {start, end - (end ? 1u : 0u)}) {
+        uint64_t entry = 0u;
+        if (!heap.read_u64(array_slot(at.storage, at.count + 1u + i), entry) || !any_ours_entry(heap, entry))
+            return false;
+    }
+    uint32_t handle = 0u;
+    return heap.read_u32(at.items + kMapItemsDelegate, handle) &&
+           heap.resolve_handle(handle) == delegate_obj;
 }
 
 bool map_marker_strip_filled_by(

@@ -21,10 +21,12 @@ using Event = void (*)(const uint32_t*, const uint32_t*);
 using Invoke = void (*)(void*);
 constexpr uint32_t kFocus = 0x984750E7, kChoose = 0xB841988C;
 constexpr uint32_t kMenu = 0x2992CAE8, kRows = 0x612EC968, kQueue = 0x7EE5DFB9;
+constexpr unsigned kSeekVisits = 2000;
 constexpr uint32_t kRight = 0x79B7A4BC, kLeft = 0x37418674, kBack = 0x48DA7A6D;
 
 std::atomic<void*> addSource{}, dropSource{}, addType{}, visit{}, deliver{}, invoke{};
 std::atomic<bool> ready{}, watching{}, pending{};
+std::atomic<unsigned> seeking{};  // Script visits left to look for a map source whose registration was missed.
 Log writeLine = nullptr;
 std::mutex catalogLock;
 Catalog catalog;
@@ -155,6 +157,22 @@ void pauseIntegration(const char* at) noexcept {
     trace("native categories disabled: %s", at);
 }
 
+// The title fills the sidebar again when the player comes back from another page of the menu. Our rows are
+// gone then, without the map being registered again. True: put them back.
+bool refilled() {
+    auto& s = opened;
+    if (!s.installed || map_heap::intact()) return false;
+    trace("the game filled the sidebar again: adding the tabs back");
+    clearSelection();
+    map_heap::renew();
+    s.sidebar.clear();
+    s.nav = {};
+    s.preview = 0;
+    s.installed = s.changed = s.refocus = s.returnStock = false;
+    s.attempts = 0;
+    return true;
+}
+
 // Use the native map binding only on its owning script thread. A queued
 // event contains no VM object references and may originate on another thread.
 void install() {
@@ -174,23 +192,45 @@ void install() {
     }
     Drawing during;
     if (!map_heap::install(tabs, masks, s.sidebar)) {
+        trace("test: install try %u: %s", s.attempts, map_heap::error());
         if (!ready) return;
         pending = ++s.attempts < 16;
         if (!pending) trace("sidebar skipped: %s", map_heap::error());
         return;
     }
     s.installed = true;
+    trace("test: installed, %u tabs in the sidebar", unsigned(s.sidebar.size()));
 }
+
+std::atomic<int> testRow{-1};
+std::atomic<int> testForward{1};  // Focus events of our rows given to the title: 0 none, 1 groups, 2 all.
+std::atomic<bool> testEnter{}, testBack{};
+std::vector<std::pair<uint32_t, uint32_t>> testSources;
 
 void process() {
     auto& s = opened;
     if (s.drawing || !watching || !map_heap::active() || !map_heap::owner()) return;
     pending = false;
+    for (const auto& [offset, value] : testSources)
+        trace("test: source +%X = %X: %d", offset, value, int(map_heap::testSource(offset, value)));
+    testSources.clear();
+    if (testEnter.exchange(false)) {
+        const bool ok = s.nav.enter(s.data);
+        trace("test: enter group: %d, rows %u", int(ok), unsigned(s.nav.items.size()));
+        if (ok) s.refocus = s.changed = true;
+    }
+    if (testBack.exchange(false) && s.nav.back(s.data)) s.refocus = s.changed = true;
+    if (const int row = testRow.exchange(-1); row >= 0) {
+        const auto text = map_heap::testDump(uint32_t(row));
+        for (size_t at = 0; at < text.size(); at += 260)
+            trace("test: %s %s", s.nav.root ? "OURS" : "GAME", text.substr(at, 260).c_str());
+    }
     if (!s.firstFocus) return;
     if (s.templates != 15) {
         s.templates = map_heap::observe();
         if (!ready) return;
     }
+    refilled();
     if (!s.installed) {
         install();
         return;
@@ -202,7 +242,9 @@ void process() {
         if (!map_heap::refresh() && ready) trace("stock map refresh unavailable");
         s.returnStock = false;
     }
-    if (!ready || !s.nav.root || !s.changed) return;
+    if (!ready || !s.nav.root) return;
+    if (s.nav.inside) map_heap::allowEnter(!s.nav.group && s.nav.child());
+    if (!s.changed) return;
     s.changed = false;
     auto& nav = s.nav;
     const auto& cat = s.data.nodes.at(nav.root);
@@ -218,6 +260,7 @@ void process() {
         rows.push_back(item.row);
     }
     if (rows.empty() || !map_heap::show(nav.current(), cat.label, rows, nav.focus, s.refocus)) {
+        if (ready) trace("test: %u rows", unsigned(rows.size()));
         if (ready) trace("strip skipped: tab=%u group=%u %s", nav.root, nav.group, map_heap::error());
         clearSelection();
         return;
@@ -238,10 +281,32 @@ void process() {
     }
 }
 
+// Starts an opening of the map from the tabs as they are now.
+void begin() {
+    resetOpening();
+    {
+        std::lock_guard lock(catalogLock);
+        opened.data = catalog;
+    }
+    watching = !opened.data.nodes.empty() || !opened.data.hidden.empty();
+}
+
 // The pause-map script can run without ever polling the phone message binding.
 // This call runs with its frame and TLS in place, before the interpreter resumes.
 void onVisit(void* thread) noexcept {
     static thread_local bool draining = false;
+    if (seeking.load(std::memory_order_relaxed) && ready && !watching) {
+        std::lock_guard guard(ui);
+        if (seeking.load() && !watching) {
+            --seeking;
+            if (map_heap::adopt()) {
+                seeking = 0;
+                trace("the map was open already: adding the tabs");
+                begin();
+                opened.firstFocus = pending = watching.load();
+            }
+        }
+    }
     if (pending.load(std::memory_order_relaxed) && ready && !draining && map_heap::owner()) {
         draining = true;
         try {
@@ -268,12 +333,9 @@ void onRegister(void* cell, void* context) noexcept {
             if (ready && *map_heap::error()) trace("registration: %s", map_heap::error());
             return;
         }
-        resetOpening();
-        {
-            std::lock_guard lock(catalogLock);
-            opened.data = catalog;
-        }
-        watching = !opened.data.nodes.empty() || !opened.data.hidden.empty();
+        begin();
+        seeking = 0;
+        trace("test: map registered, watching=%d", int(watching.load()));
         // The script enters the interpreter repeatedly while still appending
         // stock filters. Its first focus event marks the end of population.
         pending = false;
@@ -285,6 +347,7 @@ void onUnregister(void* cell, void* context) noexcept {
         std::lock_guard guard(ui);
         const bool activeBefore = map_heap::active();
         map_heap::onUnregister(cell);
+        trace("test: unregister, active %d -> %d", int(activeBefore), int(map_heap::active()));
         if (activeBefore && !map_heap::active()) resetOpening();
     }
     reinterpret_cast<Binding>(dropSource.load())(cell, context);
@@ -308,15 +371,28 @@ void redraw(bool focus) {
 // Consume only our custom list events. Keep stock buttons and navigation native.
 bool handle(const uint32_t* listener, uint32_t* ev) {
     auto& s = opened;
+    trace("test: event type=%08X index=%u control=%08X owner=%d installed=%d root=%u group=%u inside=%d focus=%u rows=%u",
+          ev[0], ev[1], ev[2], int(map_heap::owner()), int(s.installed), s.nav.root, s.nav.group, int(s.nav.inside),
+          s.nav.focus, unsigned(s.nav.items.size()));
     auto& nav = s.nav;
     const auto type = ev[0], index = ev[1], control = ev[2];
     if (s.drawing) return control == kMenu || control == kRows;
+    if (control == kRows && type == kFocus) {
+        testRow = int(index);
+        pending = true;
+    }
     if (control == kMenu && (type == kFocus || type == kChoose)) {
         if (!s.installed) {
             s.firstFocus = true;
             pending = true;
             return false;
         }
+        // Checked before the index is read: the rows it counts may be the title's own again.
+        if (map_heap::owner() && refilled()) {
+            pending = true;
+            return false;
+        }
+        pending = true;
         // A stale event from the previous layout must never be treated as
         // a native filter. The stock script indexes its own array directly.
         if (index >= s.sidebar.size()) {
@@ -364,6 +440,10 @@ bool handle(const uint32_t* listener, uint32_t* ev) {
         if (type == kFocus) {
             nav.move(index);
             if (nav.focus != index || nav.inside) redraw(nav.focus != index);
+            if (nav.focus == index && (testForward == 2 || (testForward == 1 && nav.items[index].child))) {
+                trace("test: focus of row %u given to the title", index);
+                return false;
+            }
         } else if (type == kChoose && selectable(nav.items[index].row.kind)) {
             nav.move(index);
             if (nav.enter(s.data)) redraw(true);
@@ -395,6 +475,10 @@ bool handle(const uint32_t* listener, uint32_t* ev) {
 void onEvent(const uint32_t* listener, const uint32_t* event) noexcept {
     uint32_t words[6];
     bool first = false;
+    // The sidebar is on the screen, but we follow no map: its registration was missed.
+    if (!watching && ready && !seeking.load(std::memory_order_relaxed) && listener && event &&
+        readEvent(listener, event, words) && words[2] == kMenu && (words[0] == kFocus || words[0] == kChoose))
+        if (std::lock_guard lock(catalogLock); !catalog.nodes.empty() || !catalog.hidden.empty()) seeking = kSeekVisits;
     if (watching && readEvent(listener, event, words)) {
         try {
             std::lock_guard guard(ui);
@@ -427,6 +511,16 @@ bool delegateArgs(void* ptr, uint64_t (&args)[3]) noexcept {
 void onInvoke(void* cell) noexcept {
     uint64_t args[3]{};
     const bool check = watching && delegateArgs(cell, args);
+    if (check) {
+        std::lock_guard guard(ui);
+        if (watching && opened.nav.root && map_heap::owner() &&
+            map_heap::supply(args[0], static_cast<uint32_t>(args[1]), static_cast<uint32_t>(args[2]))) {
+            trace("test: supplied %u..%u", unsigned(args[1]), unsigned(args[2]));
+            return;
+        }
+        if (map_heap::testSupplied < 0) trace("test: supply failed: %s", map_heap::error());
+        map_heap::testSupplied = 0;
+    }
     reinterpret_cast<Invoke>(invoke.load())(cell);
     if (!check) return;
     std::lock_guard guard(ui);
@@ -461,6 +555,22 @@ const char* init(uintptr_t image, uint32_t build, Log log) noexcept {
     ready = true;
     trace("native categories ready");
     return nullptr;
+}
+
+const char* test(std::string_view what, uint32_t a, uint32_t b) noexcept {
+    std::lock_guard guard(ui);
+    try {
+        if (what == "enter") testEnter = opened.nav.inside && !opened.nav.group;
+        else if (what == "back") testBack = true;
+        else if (what == "row") map_heap::testRow(a, b, false);
+        else if (what == "clear") map_heap::testRow(0, 0, true);
+        else if (what == "source") testSources.push_back({a, b});
+        else if (what == "dump") testRow = int(a);
+        else if (what == "forward") testForward = int(a);
+        else return "unknown";
+        pending = true;
+        return nullptr;
+    } catch (...) { return "map_storage"; }
 }
 
 const char* edit(const Request& r) noexcept {

@@ -1,0 +1,43 @@
+# Only on this test branch: builds vimp.dll for a try in the game. Not part of the pull request.
+name: Test client build
+on:
+  push:
+    branches: ['test/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./tools/fetch-opus.ps1
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: ./tools/fetch-v8.ps1
+      - name: Build and test
+        env:
+          CL: /MP
+        run: |
+          cmake -S client -B build/client -A x64 -DVIMP_JS=ON -DVIMP_CSHARP=ON
+          if ($LASTEXITCODE) { throw 'configure failed' }
+          cmake --build build/client --config Release --parallel --target vimp
+          if ($LASTEXITCODE) { throw 'client build failed' }
+          cmake --build build/client --config Release --parallel --target map_catalog_test scripts_test
+          if ($LASTEXITCODE) { throw 'tests build failed' }
+          & build/client/Release/map_catalog_test.exe
+          if ($LASTEXITCODE) { throw 'map_catalog_test failed' }
+          & build/client/Release/scripts_test.exe --blip-name-test
+          if ($LASTEXITCODE) { throw 'blip name test failed' }
+          Get-FileHash build/client/Release/vimp.dll -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vimp-dll-map
+          path: build/client/Release/vimp.dll
+          if-no-files-found: error
+          retention-days: 14
