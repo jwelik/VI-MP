@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <mutex>
+#include <utility>
 
 namespace pause_sheet {
 namespace {
+constexpr double kRow = 136.6, kLine = 224, kPicture = 1300;  // of the layout's 3840 wide units, as in the game's page
 namespace rbf = modsdk::rbf;
 using rbf::element;
 using rbf::make;
@@ -91,24 +93,55 @@ Node cap(const std::string& words) {
                                                   make("Children", {std::move(edge), std::move(face), std::move(label)})});
 }
 
-Node key_row(const Key& key, size_t n) {
-    Box box, words;
-    box.height = 104, box.v = "TOP";
-    words.v = "CENTER";
-    return make_typed(
-        "Item", "rage__fwuiGrid",
-        {params(box), grid_of({300, 28, 0}, {0}), element("Name", "GRD_Key_" + std::to_string(n)),
-         make("Children", {cap(key.cap), text("TXT_Key", key.text, "SETTINGS_TEXT_CONTROLLER_BUTTON_ALIGN_LEFT", words, cell(0, 2))})});
+Node picture(const Picture& p, double height, const char* h, Node place) {
+    Box box;
+    box.h = h, box.v = "CENTER", box.height = height, box.width = p.height ? height * p.width / p.height : height;
+    return make_typed("Item", "UIImage", {params(box), stretch(), std::move(place), element("Name", "IMG_Cap"),
+                                          element("TextureDictionary", p.name), element("Texture", p.name)});
 }
 
-Node column(const Group& g, size_t from, size_t to, int at) {
+// The rows of Settings > Control schemes: words then key on the left, key then words on the right.
+Node key_row(const Key& key, size_t n, bool left) {
+    Box box, words;
+    box.height = kRow, box.v = "TOP";
+    words.v = "CENTER";
+    const char* style = left ? "SETTINGS_TEXT_CONTROLLER_BUTTON_ALIGN_RIGHT" : "SETTINGS_TEXT_CONTROLLER_BUTTON_ALIGN_LEFT";
+    Node mark = key.picture.name.empty() ? cap(key.cap) : picture(key.picture, 60, left ? "RIGHT" : "LEFT", cell(0, 0));
+    if (left)
+        if (Node* place = mark.child("DependencyLayoutParams")) *place = cell(0, 2);
+    return make_typed("Item", "rage__fwuiGrid",
+                      {params(box), left ? grid_of({0, 22, -1}, {0}) : grid_of({-1, 22, 0}, {0}),
+                       element("Name", "GRD_Key_" + std::to_string(n)),
+                       make("Children", {std::move(mark), text("TXT_Key", key.text, style, words, cell(0, left ? 0 : 2))})});
+}
+
+Node column(const Group& g, size_t from, size_t to, bool left) {
     std::vector<Node> rows;
-    for (size_t i = from; i < to; ++i) rows.push_back(key_row(g.keys[i], i));
+    for (size_t i = from; i < to; ++i) rows.push_back(key_row(g.keys[i], i, left));
     Box box;
     box.v = "TOP";
     return make_typed("Item", "rage__fwuiStackPanel",
-                      {params(box), make_typed("SpecializedLayoutParams", "rage__StackPanelParams", {}), cell(3, at),
-                       element("Name", "SP_Keys_" + std::to_string(at)), make("Children", std::move(rows))});
+                      {params(box), make_typed("SpecializedLayoutParams", "rage__StackPanelParams", {}), cell(1, left ? 0 : 4),
+                       element("Name", left ? "SP_Keys_Left" : "SP_Keys_Right"), make("Children", std::move(rows))});
+}
+
+// The accent line from the title down to the picture, fading in.
+Node accent_line() {
+    const auto stop = [](double at, int alpha) {
+        std::vector<Node> c;
+        if (at > 0) c.push_back(value_double("Ratio", at));
+        c.push_back(element("Color", "COLOR_THEME_ACCENT_PRIMARY"));
+        c.push_back(value_int("Alpha", alpha));
+        return make("Item", std::move(c));
+    };
+    Box box;
+    box.h = "CENTER", box.v = "TOP", box.width = 4, box.height = kLine;
+    std::vector<Node> stops;
+    stops.push_back(stop(0, 0)), stops.push_back(stop(0.2, 100)), stops.push_back(stop(1, 100));
+    return make_typed("Item", "UIRectangle",
+                      {params(box), cell(1, 2), element("Name", "RECT_Line"),
+                       make("FillProperties", {make_typed("FillParameters", "rage__fwuiGradientParameters",
+                                                          {make("Records", std::move(stops))})})});
 }
 
 Node span(Node node, int columns) {
@@ -121,19 +154,19 @@ Node side(const std::string& screen, const std::string& page, const Group& g, si
     std::vector<Node> inside;
     Box title;
     title.h = "CENTER", title.v = "TOP";
-    inside.push_back(span(text("TXT_Title", g.title.empty() ? g.label : g.title, "MENU_SUBHEADER", title, cell(0, 0)), 2));
-    if (!g.picture.empty()) {
+    inside.push_back(span(text("TXT_Title", g.title.empty() ? g.label : g.title, "MENU_SUBHEADER", title, cell(0, 0)), 5));
+    if (!g.picture.name.empty() && g.picture.width) {
+        inside.push_back(accent_line());
         Box image;
-        image.h = "CENTER", image.v = "TOP", image.width = g.width, image.height = g.height;
-        inside.push_back(span(make_typed("Item", "UIImage",
-                                         {params(image), stretch(), cell(1, 0), element("Name", "IMG_Picture"),
-                                          element("TextureDictionary", g.picture), element("Texture", g.picture)}),
-                              2));
+        image.h = "CENTER", image.v = "TOP", image.top = kLine + 6, image.width = kPicture;
+        image.height = kPicture * g.picture.height / g.picture.width;
+        inside.push_back(make_typed("Item", "UIImage",
+                                    {params(image), stretch(), cell(1, 2), element("Name", "IMG_Picture"),
+                                     element("TextureDictionary", g.picture.name), element("Texture", g.picture.name)}));
     }
-    // One column up to 6 keys without a picture, two above.
     const size_t half = (g.keys.size() + 1) / 2;
-    inside.push_back(column(g, 0, half, 0));
-    if (half < g.keys.size()) inside.push_back(column(g, half, g.keys.size(), 1));
+    inside.push_back(column(g, 0, half, true));
+    if (half < g.keys.size()) inside.push_back(column(g, half, g.keys.size(), false));
     const std::string focus = screen + ".Children.PREFAB_Options_" + page +
                               ".Children.PAN_Navigation_Container.Children.VB_Navigation_Scaler.Children.GRD_Navigation_"
                               "Content.Children.PAN_Navigation_List_Host.Children.STACK_Navigation_" +
@@ -145,23 +178,31 @@ Node side(const std::string& screen, const std::string& page, const Group& g, si
                                              make("BindingSetup", {element("PathType", "PATH_LOCAL"), element("Path", focus)})})})});
     return make_typed("Item", "rage__fwuiGrid",
                       {params({}), std::move(binding),
-                       grid_of({0, 0}, {110, g.picture.empty() ? 1.0 : g.height + 48.0, 16, 0}),
+                       grid_of({640, 90, kPicture, 90, 0}, {84, 0}),
                        element("Name", "GRD_Side_" + std::to_string(n)), make("Children", std::move(inside))});
 }
 
-// The ring at the end of an entry, full while it has the focus.
+// The ring at the end of an entry, full while it has the focus: Settings' own radio button.
 Node ring() {
     Node binding = make(
         "Item", {make("MemberPath", {element("PathType", "PATH_LOCAL"), element("Path", "Style")}),
                  make("BindingSetup", {element("PathType", "PATH_LOCAL"),
-                                       element("Path", "^.^.^.^.BehaviorSet.Behaviors.focusable.Focused")}),
+                                       element("Path", "^.^.^.^.^.^.BehaviorSet.Behaviors.focusable.Focused")}),
                  make_typed("Converter", "rage__fwuiBoolHashValueConversion",
                             {element("OnTrue", "RADIO_BUTTON_ON"), element("OnFalse", "RADIO_BUTTON_OFF")})});
-    Box box;
-    box.h = "RIGHT", box.v = "CENTER", box.width = box.height = 44, box.right = 40;
-    return make_typed("Item", "UICircle",
-                      {params(box), make("BindingSet", {make("LinkRequests", {std::move(binding)})}), stretch(), cell(0, 2),
-                       element("Style", "RADIO_BUTTON_OFF"), element("Name", "CIR_Button")});
+    Box box, whole;
+    box.h = "RIGHT", box.v = "CENTER", box.width = box.height = 64, box.right = 32;
+    Node back = make_typed("Item", "UICircle", {params(whole), stretch(), make_typed("DependencyLayoutParams", "rage__GridChildParams",
+                                                {value_int("rowSpan", 3), value_int("columnSpan", 3)}), element("Name", "CIR_ButtonBG")});
+    Node button = make_typed("Item", "UICircle",
+                             {params(whole), make("BindingSet", {make("LinkRequests", {std::move(binding)})}), stretch(),
+                              cell(1, 1), element("Style", "RADIO_BUTTON_OFF"), element("Name", "CIR_Button")});
+    const auto star = [] { return make("Item", {}); };
+    const auto wide = [] { return make("Item", {value_double("size", 4)}); };
+    Node grid = make_typed("SpecializedLayoutParams", "rage__GridParams",
+                           {make("columns", {star(), wide(), star()}), make("rows", {star(), wide(), star()})});
+    return make_typed("Item", "rage__fwuiGrid", {params(box), std::move(grid), cell(0, 2), element("Name", "CIR_Radio_Button"),
+                                                 make("Children", {std::move(back), std::move(button)})});
 }
 
 bool fail(std::string* error, const char* why) {
@@ -189,7 +230,7 @@ const char* set(const void* owner, std::string_view id, Sheet sheet) {
         if (g.label.empty() || bad(g.label) || bad(g.title)) return "invalid_groups";
         if (g.keys.size() > kMostKeys) return "too_many_keys";
         for (const Key& k : g.keys)
-            if (k.cap.empty() || letters(k.cap) > 10 || bad(k.text)) return "invalid_key";
+            if ((k.cap.empty() && k.picture.name.empty()) || letters(k.cap) > 10 || bad(k.text)) return "invalid_key";
     }
     std::lock_guard<std::mutex> hold(g_lock);
     for (Owned& o : g_sheets)
@@ -231,7 +272,13 @@ bool finish(Node& page, const std::string& name, const Sheet& sheet, std::string
     set_visible(*blade, false);
     set_text_of(*header, "Style", "MENU_SUBHEADER");
     // Settings' places: the header on top, a heading over the list.
-    *place->child("rows") = make("rows", {track(56), track(310), track(104), track(0), track(120), track(56)});
+    *place->child("rows") = make("rows", {track(46), track(316), track(113), track(0), track(120), track(56)});
+    if (place->child("columns")) *place->child("columns") = make("columns", {track(64), track(0), track(48)});
+    if (Node* build = rbf::find_named(page, "GRD_Build_Number")) set_visible(*build, false);
+    if (Node* counter = rbf::find_named(page, "PRE_Item_Counter_Narration")) {
+        set_visible(*counter, true);
+        if (Node* size = counter->child("LayoutParams")) size->children.insert(size->children.begin(), value_double("topMargin", 56));
+    }
     if (!sheet.heading.empty()) {
         Box box;
         box.v = "TOP";
@@ -245,12 +292,24 @@ bool finish(Node& page, const std::string& name, const Sheet& sheet, std::string
         if (Node* body = rbf::find_named(*entry, "backgroundBodyStyle"))
             if (Node* style = body->child("StyleConversion")) set_text_of(*style, "SourceID", "common_controls+list_item_background");
         row->children.push_back(ring());
+        if (Node* behaviors = entry->child("BehaviorSet") ? entry->child("BehaviorSet")->child("Behaviors") : nullptr)
+            behaviors->children.push_back(make_typed(
+                "Item", "uiBehaviorStyledState",
+                {element("Name", "radioToggleBackgroundStyle"),
+                 make("StyleConversion", {element("SourceID", "common_controls+radio_button_background")}),
+                 make("Context", {element("PathType", "PATH_LOCAL"),
+                                  element("Path", "GRD_List_Item_Content.CIR_Radio_Button.CIR_ButtonBG")})}));
+        // Selecting does nothing, so no hint for it; the height of a row of Settings.
+        if (Node* select = rbf::find_named(*entry, "selectable")) select->children.push_back(value_bool("HintVisible", false));
+        if (Node* size = entry->child("LayoutParams"))
+            for (Node& c : size->children)
+                if (c.kind == Node::Kind::Value && c.name == "height") c = value_double("height", 137);
     }
     std::vector<Node> sides;
     for (size_t n = 0; n < sheet.groups.size(); ++n) sides.push_back(side("@.SCRN_PauseMenu.Children." + name, name, sheet.groups[n], n));
     Box area, view;
-    area.width = 2560, area.height = 1640, area.left = 30, area.top = 380, area.h = "LEFT", area.v = "TOP";
-    view.width = 2660, view.height = 2160, view.h = "RIGHT", view.v = "TOP";
+    area.width = 2680, area.height = 1700, area.top = 377, area.h = "LEFT", area.v = "TOP";
+    view.width = 2730, view.height = 2160, view.h = "RIGHT", view.v = "TOP";
     Node panel = make_typed("Item", "rage__fwuiPanel", {params(area), element("Name", "PAN_Sides"), make("Children", std::move(sides))});
     Node right = make_typed("Item", "rage__fwuiViewbox",
                             {params(view),

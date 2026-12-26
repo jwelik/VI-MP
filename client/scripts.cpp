@@ -3984,6 +3984,13 @@ int h_pause_page(lua_State* L) {
         lua_pop(L, 1);
         return s;
     };
+    const auto load = [vm](const std::string& path, pause_sheet::Picture& out) -> const char* {
+        const auto files = g_files.find(vm->name);
+        if (files == g_files.end()) return "picture_missing";
+        const auto file = files->second.find(path);
+        if (file == files->second.end()) return "picture_missing";
+        return map_picture::addWhole({file->second.data(), file->second.size()}, out.name, out.width, out.height);
+    };
     pause_sheet::Sheet sheet;
     sheet.title = word(2, "title"), sheet.heading = word(2, "heading"), sheet.icon = word(2, "icon");
     lua_getfield(L, 2, "groups");
@@ -3999,17 +4006,7 @@ int h_pause_page(lua_State* L) {
         }
         pause_sheet::Group g;
         g.label = word(at, "label"), g.title = word(at, "title");
-        if (const std::string path = word(at, "picture"); !path.empty()) {
-            const auto files = g_files.find(vm->name);
-            const auto file = files == g_files.end() ? decltype(files->second.find(path)){} : files->second.find(path);
-            if (files == g_files.end() || file == files->second.end()) why = "picture_missing";
-            else why = map_picture::addWhole({file->second.data(), file->second.size()}, g.picture, g.width, g.height);
-            // Drawn 1700 wide of the layout's 3840.
-            if (!why && g.width) {
-                const double scale = 1700.0 / g.width;
-                g.width = 1700, g.height = static_cast<uint32_t>(g.height * scale);
-            }
-        }
+        if (const std::string path = word(at, "picture"); !path.empty()) why = load(path, g.picture);
         lua_getfield(L, at, "keys");
         const int keys = lua_gettop(L);
         const lua_Integer k = lua_istable(L, keys) ? static_cast<lua_Integer>(lua_rawlen(L, keys)) : 0;
@@ -4019,8 +4016,10 @@ int h_pause_page(lua_State* L) {
             if (lua_istable(L, -1)) {
                 lua_rawgeti(L, -1, 1);
                 lua_rawgeti(L, -2, 2);
-                g.keys.push_back({std::string(mapString(L, -2)), std::string(mapString(L, -1))});
+                pause_sheet::Key key{std::string(mapString(L, -2)), std::string(mapString(L, -1)), {}};
                 lua_pop(L, 2);
+                if (map_picture::isFile(key.cap)) why = load(std::exchange(key.cap, {}), key.picture);
+                g.keys.push_back(std::move(key));
             } else {
                 why = "invalid_key";
             }

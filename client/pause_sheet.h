@@ -13,14 +13,18 @@ namespace pause_sheet {
 
 constexpr size_t kMostGroups = 12, kMostKeys = 24, kMostText = 96, kMostSheets = 4;
 
+struct Picture {
+    std::string name;  // the texture's and its dictionary's (map_picture::addWhole)
+    uint32_t width = 0, height = 0;
+};
 struct Key {
     std::string cap, text;
+    Picture picture;  // of the key; the cap's words in a plain one when empty
 };
 struct Group {
     std::string label;    // in the list
     std::string title;    // over the keys; the label when empty
-    std::string picture;  // the name of a texture the store has (map_picture::add), or empty
-    uint32_t width = 0, height = 0;  // the picture's, in the layout's 3840 wide units
+    Picture picture;      // between the two columns of keys, where the game's page has the controller
     std::vector<Key> keys;
 };
 struct Sheet {
