@@ -7,6 +7,8 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <share.h>
+#include <string>
 #include <map>
 #include <set>
 
@@ -270,6 +272,89 @@ void logGameLabels() {
     }
 }
 
+// TEST BRANCH ONLY: writes every interaction and prompt of the game it meets, once each, to podpowiedzi.txt.
+FILE* testOut() {
+    static FILE* f = nullptr;
+    static bool tried = false;
+    if (!tried) {
+        tried = true;
+        char dir[MAX_PATH]{}, path[MAX_PATH + 40]{};
+        if (GetEnvironmentVariableA("APPDATA", dir, MAX_PATH)) {
+            std::snprintf(path, sizeof path, "%s\\ViMP\\client\\podpowiedzi.txt", dir);
+            f = _fsopen(path, "ab", _SH_DENYWR);
+        }
+    }
+    return f;
+}
+void testHex(FILE* f, const uint8_t* b, size_t n) {
+    static const char d[] = "0123456789abcdef";
+    std::string h;
+    h.reserve(n * 2);
+    for (size_t i = 0; i < n; ++i) h += d[b[i] >> 4], h += d[b[i] & 15];
+    std::fwrite(h.data(), 1, h.size(), f);
+}
+bool testPool(uint8_t*& items, uint32_t& stride, uint32_t& n) {
+    __try {
+        uint8_t* pool = *reinterpret_cast<uint8_t**>(g_base + 0xA9B3F48);
+        if (!pool) return false;
+        items = *reinterpret_cast<uint8_t**>(pool);
+        stride = *reinterpret_cast<uint32_t*>(pool + 8);
+        n = *reinterpret_cast<uint32_t*>(pool + 0xC);
+        return items && stride >= 0x300 && stride <= 0x2000 && n && n <= 32768;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+bool testCopy(void* to, const void* from, size_t n) {
+    __try { memcpy(to, from, n); return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void testDump() {
+    static std::set<uint64_t> seenActions;
+    static std::set<uint64_t> seenPrompts;
+    static uint8_t buf[0x2000];
+    FILE* f = testOut();
+    if (!f) return;
+    uint8_t* items = nullptr;
+    uint32_t stride = 0, n = 0, used = 0;
+    static uint64_t lastPool = 0;
+    const uint64_t now = GetTickCount64();
+    if (now - lastPool > 1000 && testPool(items, stride, n)) {
+        lastPool = now;
+        for (uint32_t i = 0; i < n; ++i) {
+            uint32_t name = 0;
+            int handle = 0;
+            const uint8_t* a = items + static_cast<size_t>(i) * stride;
+            if (!testCopy(&name, a + 0x24, 4) || !testCopy(&handle, a + 0x248, 4) || !name || handle <= 0) continue;
+            ++used;
+            uint32_t inputs = 0;
+            testCopy(&inputs, a + 0x2E8, 4);
+            if (!seenActions.insert((static_cast<uint64_t>(name) << 32) | inputs).second) continue;
+            if (!testCopy(buf, a, stride)) continue;
+            std::fprintf(f, "A name=%08X in=%u,%u flags=%08X slot=%u ", name, inputs & 0xFFFF, inputs >> 16, *reinterpret_cast<uint32_t*>(buf + 0x8C), i);
+            testHex(f, buf, stride);
+            std::fputc('\n', f);
+        }
+        static uint32_t told = 0;
+        if (used > told + 20) {
+            told = used;
+            logf("test: %u interactions in %u slots of 0x%X, %zu kinds", used, n, stride, seenActions.size());
+        }
+        std::fflush(f);
+    }
+    uint8_t* ps[256];
+    const int k = gamePrompts(ps, 256);
+    for (int i = 0; i < k; ++i) {
+        if (!testCopy(buf, ps[i], 0xD00)) continue;
+        char text[160];
+        readGameString(ps[i] + kText, text, sizeof text);
+        uint64_t key = 1469598103934665603ull;
+        for (const char* c = text; *c; ++c) key = (key ^ static_cast<uint8_t>(*c)) * 1099511628211ull;
+        key ^= static_cast<uint64_t>(*reinterpret_cast<uint32_t*>(buf + kGroupId)) << 20;
+        if (!seenPrompts.insert(key).second) continue;
+        std::fprintf(f, "P hash=%08X group=%08X text=\"%s\" ", *reinterpret_cast<uint32_t*>(buf + kTextHash), *reinterpret_cast<uint32_t*>(buf + kGroupId), text);
+        testHex(f, buf, 0xD00);
+        std::fputc('\n', f);
+    }
+}
+
 }  // namespace
 
 bool init(uintptr_t gameBase, uint32_t build, LogFn log, bool debug) {
@@ -330,6 +415,7 @@ bool setText(int prompt, const char* utf8) {
 
 void tick() {
     if (!g_ready) return;
+    testDump();
     uint64_t now = GetTickCount64();
     if (!g_tracked.empty()) {
         for (auto it = g_tracked.begin(); it != g_tracked.end();) {
