@@ -37,7 +37,7 @@ jobs:
           Get-FileHash build/client/Release/vimp.dll -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: vimp-dll-mapa
+          name: vimp-dll-ikona
           path: build/client/Release/vimp.dll
           if-no-files-found: error
           retention-days: 14

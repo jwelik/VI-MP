@@ -65,7 +65,62 @@ bool compose(char (&out)[400], const char* literal, uint32_t key, const Detail& 
     }
 }
 
+// TEST BRANCH ONLY: what the game keeps of the blip under the cursor, and the code that reads it.
+uintptr_t testImage = 0;
+void testFile(const char* name, const void* data, size_t size) noexcept {
+    char dir[MAX_PATH]{}, path[MAX_PATH]{};
+    if (!GetEnvironmentVariableA("APPDATA", dir, MAX_PATH)) return;
+    std::snprintf(path, sizeof path, "%s\\ViMP\\client\\%s", dir, name);
+    HANDLE f = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+    DWORD n = 0;
+    WriteFile(f, data, static_cast<DWORD>(size), &n, nullptr);
+    CloseHandle(f);
+}
+void testLine(const char* what, const unsigned char* at, int bytes) noexcept {
+    char line[360];
+    for (int row = 0; row < bytes; row += 0x40) {
+        int n = std::snprintf(line, sizeof line, "test: %s +%03X:", what, row);
+        for (int i = 0; i < 0x40 && n < 330; i += 4) {
+            __try {
+                const float f = *reinterpret_cast<const float*>(at + row + i);
+                const uint32_t u = *reinterpret_cast<const uint32_t*>(at + row + i);
+                if ((f > 1e-4f || f < -1e-4f) && f < 1e6f && f > -1e6f) n += std::snprintf(line + n, sizeof line - n, " %.6g", f);
+                else n += std::snprintf(line + n, sizeof line - n, " x%X", u);
+            } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+        }
+        writeLine(line);
+    }
+}
+void testDump(void* cursor) noexcept {
+    static const void* last = nullptr;
+    static uint64_t at = 0;
+    static int count = 0;
+    static bool code = false;
+    if (!writeLine || count > 60) return;
+    if (!code) {
+        code = true;
+        testFile("kod-kursora.bin", reinterpret_cast<void*>(testImage + 0x2300000), 0x40000);
+    }
+    __try {
+        const auto* pin = *reinterpret_cast<const unsigned char**>(static_cast<unsigned char*>(cursor) + 0x60);
+        const uint64_t now = GetTickCount64();
+        if (!pin || (pin == last && now - at < 1500)) return;
+        last = pin;
+        at = now;
+        ++count;
+        POINT p{};
+        GetCursorPos(&p);
+        char line[100];
+        std::snprintf(line, sizeof line, "test: hover %d pin %p mouse %ld,%ld", count, pin, p.x, p.y);
+        writeLine(line);
+        testLine("pin", pin, 0x280);
+        testLine("cursor", static_cast<const unsigned char*>(cursor), 0x240);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
 void caption(void* cursor, const char* label, uint32_t key) noexcept {
+    testDump(cursor);
     const auto next = reinterpret_cast<Caption>(original.load());
     if (active.load(std::memory_order_relaxed) && ready.load(std::memory_order_relaxed)) {
         const int id = selected(cursor, label, key);
@@ -94,6 +149,7 @@ const char* init(uintptr_t image, uint32_t build, Log log) noexcept {
         return "caption check failed at 0x232B930";
     resolve = reinterpret_cast<Resolve>(image + 0x232B930);
     writeLine = log;
+    testImage = image;
     if (auto error = map_hooks::redirect(image, build, 0x2325047, 0x23259A0,
                                           reinterpret_cast<void*>(caption), original)) return error;
     ready.store(true);
