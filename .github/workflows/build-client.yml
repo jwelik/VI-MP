@@ -34,10 +34,10 @@ jobs:
           if ($LASTEXITCODE) { throw 'map_catalog_test failed' }
           & build/client/Release/scripts_test.exe --blip-name-test
           if ($LASTEXITCODE) { throw 'blip name test failed' }
-          Get-FileHash build/client/Release/vimp.dll -Algorithm SHA256 | Format-List
+          Get-FileHash build/client/Release/vimp.asi -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: vimp-dll-map-icons
-          path: build/client/Release/vimp.dll
+          name: vimp-asi-map-icons
+          path: build/client/Release/vimp.asi
           if-no-files-found: error
           retention-days: 14
