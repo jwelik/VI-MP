@@ -11545,7 +11545,7 @@ void scriptMain() {
         env.giveWeapon = [](Entity ped, uint32_t item, uint32_t ammo) {
             Ped me = pedread::local_ped();
             if (!me.valid() || ped.a != me.a || ped.b != me.b || !wsync::on()) return -2;
-            if (!wsync::weaponExists(item)) return -1;
+            if (!wsync::weaponExists(item) && !wsync::carToolExists(item)) return -1;
             uint64_t inv = wsync::inventoryOf(pedId(me));
             const int took = inv ? wsync::giveOwn(inv, item, ammo) : -1;
             logf("weapon: a resource gave us 0x%08X with %u rounds: %s", item, ammo,
