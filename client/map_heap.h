@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 // The game owns all UI objects. Only pass handles and text keys across callbacks.
@@ -71,4 +72,8 @@ bool restore() noexcept; // Return just the marker list to the game.
 // True if the game replaced the custom strip and it needs refreshing.
 bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept;
 const char* error() noexcept;
+// TEST BRANCH ONLY.
+std::string testDump(uint32_t index);
+bool testSource(uint32_t offset, uint32_t value) noexcept;
+void testRow(uint32_t offset, uint32_t value, bool clear);
 } // namespace map_heap

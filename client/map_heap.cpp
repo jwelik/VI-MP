@@ -769,4 +769,19 @@ bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
         return refilled;
     });
 }
+std::string testDump(uint32_t index) {
+    if (!owner()) return "not on the map script";
+    Heap heap;
+    return map_strip_test_dump(heap, heap.source(), index);
+}
+bool testSource(uint32_t offset, uint32_t value) noexcept {
+    if (!owner() || offset > 0x5C || (offset & 3)) return false;
+    Heap heap;
+    const auto src = heap.source();
+    return src && heap.write_u32(src + kMapVmFields + offset, value) && heap.notify_field(src + kMapVmFields + offset);
+}
+void testRow(uint32_t offset, uint32_t value, bool clear) {
+    if (clear) g_map_test_pokes.clear();
+    else if (offset <= 0x28 && !(offset & 3)) g_map_test_pokes.push_back({offset, value});
+}
 } // namespace map_heap

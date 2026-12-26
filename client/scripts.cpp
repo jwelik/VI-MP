@@ -4302,6 +4302,14 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
     lua_pushlightuserdata(L, raw);
     lua_pushcclosure(L, l_blip_legend, 1);
     lua_setglobal(L, "SetBlipInLegend");
+    lua_pushcfunction(L, [](lua_State* s) -> int {  // TEST BRANCH ONLY
+        size_t n = 0;
+        const char* what = luaL_checklstring(s, 1, &n);
+        const char* why = map_categories::test({what, n}, uint32_t(luaL_optinteger(s, 2, 0)), uint32_t(luaL_optinteger(s, 3, 0)));
+        lua_pushstring(s, why ? why : "ok");
+        return 1;
+    });
+    lua_setglobal(L, "VimpMapTest");
     using map_categories::Action;
     const std::pair<const char*, Action> mapActions[] = {
         {"CreateMapCategory", Action::Tab}, {"CreateMapGroup", Action::Group},

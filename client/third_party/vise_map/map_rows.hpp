@@ -213,6 +213,11 @@ MapStripLayResult map_marker_strip_lay(
     uint32_t start,
     uint32_t end);
 
+// TEST BRANCH ONLY: values written into every group row we make, and hex dumps of what the title keeps.
+struct MapTestPoke { uint32_t offset; uint32_t value; };
+extern std::vector<MapTestPoke> g_map_test_pokes;
+std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_t index);
+
 bool map_marker_strip_filled_by(
     const MapRowHeap& heap,
     uint64_t source,

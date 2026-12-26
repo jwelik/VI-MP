@@ -202,10 +202,28 @@ void install() {
     trace("test: installed, %u tabs in the sidebar", unsigned(s.sidebar.size()));
 }
 
+std::atomic<int> testRow{-1};
+std::atomic<bool> testEnter{}, testBack{};
+std::vector<std::pair<uint32_t, uint32_t>> testSources;
+
 void process() {
     auto& s = opened;
     if (s.drawing || !watching || !map_heap::active() || !map_heap::owner()) return;
     pending = false;
+    for (const auto& [offset, value] : testSources)
+        trace("test: source +%X = %X: %d", offset, value, int(map_heap::testSource(offset, value)));
+    testSources.clear();
+    if (testEnter.exchange(false)) {
+        const bool ok = s.nav.enter(s.data);
+        trace("test: enter group: %d, rows %u", int(ok), unsigned(s.nav.items.size()));
+        if (ok) s.refocus = s.changed = true;
+    }
+    if (testBack.exchange(false) && s.nav.back(s.data)) s.refocus = s.changed = true;
+    if (const int row = testRow.exchange(-1); row >= 0) {
+        const auto text = map_heap::testDump(uint32_t(row));
+        for (size_t at = 0; at < text.size(); at += 260)
+            trace("test: %s %s", s.nav.root ? "OURS" : "GAME", text.substr(at, 260).c_str());
+    }
     if (!s.firstFocus) return;
     if (s.templates != 15) {
         s.templates = map_heap::observe();
@@ -356,6 +374,10 @@ bool handle(const uint32_t* listener, uint32_t* ev) {
     auto& nav = s.nav;
     const auto type = ev[0], index = ev[1], control = ev[2];
     if (s.drawing) return control == kMenu || control == kRows;
+    if (control == kRows && type == kFocus) {
+        testRow = int(index);
+        pending = true;
+    }
     if (control == kMenu && (type == kFocus || type == kChoose)) {
         if (!s.installed) {
             s.firstFocus = true;
@@ -516,6 +538,21 @@ const char* init(uintptr_t image, uint32_t build, Log log) noexcept {
     ready = true;
     trace("native categories ready");
     return nullptr;
+}
+
+const char* test(std::string_view what, uint32_t a, uint32_t b) noexcept {
+    std::lock_guard guard(ui);
+    try {
+        if (what == "enter") testEnter = true;
+        else if (what == "back") testBack = true;
+        else if (what == "row") map_heap::testRow(a, b, false);
+        else if (what == "clear") map_heap::testRow(0, 0, true);
+        else if (what == "source") testSources.push_back({a, b});
+        else if (what == "dump") testRow = int(a);
+        else return "unknown";
+        pending = true;
+        return nullptr;
+    } catch (...) { return "map_storage"; }
 }
 
 const char* edit(const Request& r) noexcept {
