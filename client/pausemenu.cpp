@@ -163,18 +163,19 @@ bool buildMenu(const uint8_t* data, int size, const uint8_t*& outData, int& outS
 bool buildMap(const uint8_t* data, int size, const uint8_t*& outData, int& outSize) {
     static std::vector<uint8_t> built[4];  // the game reads two of them in a row; each stays until it is needed again
     static size_t next = 0;
+    static int g_maps = 0;
     try {
         std::lock_guard<std::mutex> hold(g_lock);
         auto& out = built[next];
         std::string error;
-        if (!map_layout::build(data, static_cast<size_t>(size), map_layout::state(), out, &error)) {
+        if (!map_layout::build(data, static_cast<size_t>(size), map_layout::hidden(), out, &error)) {
             say("map screen: the game's own this time: %s", error.c_str());
             return false;
         }
         next = (next + 1) % 4;
         outData = out.data();
         outSize = static_cast<int>(out.size());
-        say("map screen: built (%d bytes for the game's %d)", outSize, size);
+        if (++g_maps <= 4) say("map screen: built (%d bytes for the game's %d)", outSize, size);
         return true;
     } catch (...) {
         say("map screen: building it failed: the game's own this time");
