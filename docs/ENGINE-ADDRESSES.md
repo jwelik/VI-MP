@@ -618,7 +618,6 @@ Other image updates pass through. Both hooks require the supported build,
 verified UI instructions and original targets. Failure disables the optional
 colour setters independently of ordinary categories.
 
-<<<<<<< HEAD
 #### Resource pictures on tabs (`client/map_picture.cpp`)
 
 The sidebar resolves the 64-bit key of a tab's icon as a UI asset. A resource's PNG goes into the game's texture
@@ -639,10 +638,8 @@ thread under the UI lock `0xAAD44E0`. Layout and checks from VISE (`core/src/gam
 | `0x4037A10` | UI picture by its key (hooked) | `41 56 56 57 53 48 83 EC 58 48 89 CF 4C 89 C1` |
 | `0x13B88D7`, `0x22CAD03`, `0x173CB25` | Is the picture loaded (redirected) | Direct calls to `0x13B8A20` |
 | `0x15BE764` | Natural size of a picture (redirected) | Direct call to `0x15BE960` |
-=======
 The marker list holds 18 rows on the screen. For a longer one the title's delegate gets a part of the range, reads
 that part from its own markers and replaces the list. VI:MP binds the part itself and does not run the delegate.
->>>>>>> 8672aae3 (fix(client): map lists longer than the screen)
 
 The interpreter call is redirected only on the recognized build with the expected
 callee. The UI heap adapter verifies signatures and vtable entries in

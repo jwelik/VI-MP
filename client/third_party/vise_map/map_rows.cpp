@@ -997,7 +997,6 @@ MapStripLayResult map_marker_strip_lay(
     return result;
 }
 
-<<<<<<< HEAD
 std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_t index)
 {
     std::string out;
@@ -1030,7 +1029,6 @@ std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_
     (void)heap.read_u64(source + kMapSourceStrip, strip);
     words("strip", strip, 0x40u);
     return out;
-=======
 bool map_marker_strip_windowed(
     const MapRowHeap& heap,
     uint64_t source,
@@ -1053,7 +1051,6 @@ bool map_marker_strip_windowed(
     uint32_t handle = 0u;
     return heap.read_u32(at.items + kMapItemsDelegate, handle) &&
            heap.resolve_handle(handle) == delegate_obj;
->>>>>>> 8672aae3 (fix(client): map lists longer than the screen)
 }
 
 bool map_marker_strip_filled_by(

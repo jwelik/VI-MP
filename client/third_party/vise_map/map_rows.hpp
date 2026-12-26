@@ -213,12 +213,10 @@ MapStripLayResult map_marker_strip_lay(
     uint32_t start,
     uint32_t end);
 
-<<<<<<< HEAD
 // TEST BRANCH ONLY: values written into every group row we make, and hex dumps of what the title keeps.
 struct MapTestPoke { uint32_t offset; uint32_t value; };
 extern std::vector<MapTestPoke> g_map_test_pokes;
 std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_t index);
-=======
 // VI:MP: true if `delegate_obj` is asked for only a part of our rows. The title answers that from its own marker
 // list and puts it in the place of ours, so its delegate must not run for them.
 bool map_marker_strip_windowed(
@@ -227,7 +225,6 @@ bool map_marker_strip_windowed(
     uint64_t delegate_obj,
     uint32_t start,
     uint32_t end);
->>>>>>> 8672aae3 (fix(client): map lists longer than the screen)
 
 bool map_marker_strip_filled_by(
     const MapRowHeap& heap,
