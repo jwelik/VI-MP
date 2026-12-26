@@ -4004,10 +4004,10 @@ int h_pause_page(lua_State* L) {
             const auto file = files == g_files.end() ? decltype(files->second.find(path)){} : files->second.find(path);
             if (files == g_files.end() || file == files->second.end()) why = "picture_missing";
             else why = map_picture::addWhole({file->second.data(), file->second.size()}, g.picture, g.width, g.height);
-            // Drawn at most 2200 wide of the layout's 3840.
+            // Drawn 1700 wide of the layout's 3840.
             if (!why && g.width) {
-                const double scale = 2200.0 / g.width;
-                g.width = 2200, g.height = static_cast<uint32_t>(g.height * scale);
+                const double scale = 1700.0 / g.width;
+                g.width = 1700, g.height = static_cast<uint32_t>(g.height * scale);
             }
         }
         lua_getfield(L, at, "keys");
