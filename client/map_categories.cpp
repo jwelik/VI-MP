@@ -192,12 +192,14 @@ void install() {
     }
     Drawing during;
     if (!map_heap::install(tabs, masks, s.sidebar)) {
+        trace("test: install try %u: %s", s.attempts, map_heap::error());
         if (!ready) return;
         pending = ++s.attempts < 16;
         if (!pending) trace("sidebar skipped: %s", map_heap::error());
         return;
     }
     s.installed = true;
+    trace("test: installed, %u tabs in the sidebar", unsigned(s.sidebar.size()));
 }
 
 void process() {
@@ -237,6 +239,7 @@ void process() {
         rows.push_back(item.row);
     }
     if (rows.empty() || !map_heap::show(nav.current(), cat.label, rows, nav.focus, s.refocus)) {
+        if (ready) trace("test: %u rows", unsigned(rows.size()));
         if (ready) trace("strip skipped: tab=%u group=%u %s", nav.root, nav.group, map_heap::error());
         clearSelection();
         return;
@@ -311,6 +314,7 @@ void onRegister(void* cell, void* context) noexcept {
         }
         begin();
         seeking = 0;
+        trace("test: map registered, watching=%d", int(watching.load()));
         // The script enters the interpreter repeatedly while still appending
         // stock filters. Its first focus event marks the end of population.
         pending = false;
@@ -322,6 +326,7 @@ void onUnregister(void* cell, void* context) noexcept {
         std::lock_guard guard(ui);
         const bool activeBefore = map_heap::active();
         map_heap::onUnregister(cell);
+        trace("test: unregister, active %d -> %d", int(activeBefore), int(map_heap::active()));
         if (activeBefore && !map_heap::active()) resetOpening();
     }
     reinterpret_cast<Binding>(dropSource.load())(cell, context);
@@ -345,6 +350,9 @@ void redraw(bool focus) {
 // Consume only our custom list events. Keep stock buttons and navigation native.
 bool handle(const uint32_t* listener, uint32_t* ev) {
     auto& s = opened;
+    trace("test: event type=%08X index=%u control=%08X owner=%d installed=%d root=%u group=%u inside=%d focus=%u rows=%u",
+          ev[0], ev[1], ev[2], int(map_heap::owner()), int(s.installed), s.nav.root, s.nav.group, int(s.nav.inside),
+          s.nav.focus, unsigned(s.nav.items.size()));
     auto& nav = s.nav;
     const auto type = ev[0], index = ev[1], control = ev[2];
     if (s.drawing) return control == kMenu || control == kRows;
