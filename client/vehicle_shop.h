@@ -33,6 +33,25 @@ const char* fault() {
     return "tuning engine fault";
 }
 
+// The item catalogue as last read, and where it was.
+struct Catalogue {
+    struct Record {
+        uintptr_t definition;
+        uint32_t hash;
+        bool alone;
+    };
+    uintptr_t records = 0, offsets = 0;
+    uint32_t count = 0;
+    std::vector<Record> all;
+    std::unordered_map<uintptr_t, uint32_t> byAddress;
+
+    bool has(uintptr_t definition, uint32_t hash) const {
+        const auto it = byAddress.find(definition);
+        return it != byAddress.end() && it->second == hash;
+    }
+};
+Catalogue keptCatalogue;
+
 struct Shop {
     Vehicle vehicle;
     uintptr_t base = 0, component = 0;
@@ -106,25 +125,34 @@ struct Shop {
         return nullptr;
     }
 
-    // Trust the catalogue only when it points back to an actual fitted record.
+    // Trust the catalogue only when it points back to an actual fitted record. It is the game's own data and stays as it
+    // is while the game runs, with thousands of records, so it is read once and kept (keptCatalogue).
     template<class Visit>
     bool catalogueEach(Visit visit) const {
         uintptr_t catalogue = 0, records = 0, offsets = 0, definitions = 0, anchor = 0;
-        uint32_t count = 0, fitted = 0;
+        uint32_t count = 0, fitted = 0, anchorHash = 0;
         if (!readU32(component + kCountAt, fitted) || !fitted || fitted > tuning::kMaxInstalled ||
             !readU64(component + kItemsAt, definitions) || !plausiblePtr(definitions) ||
-            !readU64(definitions, anchor) || !plausiblePtr(anchor) ||
+            !readU64(definitions, anchor) || !plausiblePtr(anchor) || !readU32(anchor + kHashAt, anchorHash) ||
             !readU64(base + kCatalogue, catalogue) || !plausiblePtr(catalogue) ||
             !readU64(base + kRecords, records) || !plausiblePtr(records) ||
             !readU32(catalogue + 0x14, count) || !count || count > 262144 ||
             !readU64(catalogue + 0x18, offsets) || !plausiblePtr(offsets)) return false;
+        Catalogue& kept = keptCatalogue;
+        if (kept.records != records || kept.offsets != offsets || kept.count != count || !kept.has(anchor, anchorHash)) {
+            Catalogue now;
+            if (!readCatalogue(records, offsets, count, now) || !now.has(anchor, anchorHash)) return false;
+            kept = std::move(now);
+        }
+        for (const Catalogue::Record& record : kept.all)
+            if (record.hash && !visit(record.hash, record.definition, record.alone)) return false;
+        return true;
+    }
+
+    static bool readCatalogue(uintptr_t records, uintptr_t offsets, uint32_t count, Catalogue& out) {
         tuning::Hashes table(count);
         if (!readBytes(offsets, table.data(), count * sizeof(uint32_t))) return false;
-        bool anchored = false;
-        for (auto off : table) {
-            if (off && records + off == anchor) { anchored = true; break; }
-        }
-        if (!anchored) return false;
+        out.records = records, out.offsets = offsets, out.count = count;
         for (auto off : table) {
             if (!off) continue;
             const uintptr_t definition = records + off;
@@ -132,8 +160,10 @@ struct Shop {
             uint32_t hash = 0;
             if (!plausiblePtr(definition) || !readBytes(definition + kStandalone, &alone, 1) || alone > 1 ||
                 !readU32(definition + kHashAt, hash)) return false;
-            if (hash && !visit(hash, definition, alone)) return false;
+            out.all.push_back({definition, hash, alone != 0});
         }
+        out.byAddress.reserve(out.all.size());
+        for (const Catalogue::Record& record : out.all) out.byAddress.emplace(record.definition, record.hash);
         return true;
     }
 
@@ -248,6 +278,15 @@ const char* get(Entity vehicle, tuning::Snapshot& out) {
     if (auto error = shop.open()) return error;
     if (auto error = tuning::snapshot(shop, out)) return error;
     if (pace.waiting(vehicle)) out.pending = true;
+    return nullptr;
+}
+
+const char* getKit(Entity vehicle, uint32_t& kit, uint32_t& preset) {
+    Shop shop{vehicle};
+    if (auto error = shop.open()) return error;
+    tuning::Snapshot now;
+    if (auto error = shop.identity(now)) return error;
+    kit = now.kit, preset = now.preset;
     return nullptr;
 }
 
