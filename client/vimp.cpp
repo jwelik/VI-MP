@@ -100,6 +100,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "concore.h"
 #include "native_prompts.h"
 #include "pausemenu.h"
+#include "map_layout.h"
 #include "pausemenu_lang.h"
 #include "native_blip_names.h"
 #include "native_interactions.h"
