@@ -65,7 +65,33 @@ bool compose(char (&out)[400], const char* literal, uint32_t key, const Detail& 
     }
 }
 
+// TEST BRANCH ONLY: the cursor object when a caption is set.
+void dumpCursor(void* cursor) noexcept {
+    static uint64_t last = 0;
+    const uint64_t now = GetTickCount64();
+    if (!writeLine || now - last < 700) return;
+    last = now;
+    POINT p{};
+    GetCursorPos(&p);
+    char line[320];
+    for (int row = 0; row < 0x200; row += 0x40) {
+        int n = std::snprintf(line, sizeof line, "test: cursor %p +%03X mouse %ld,%ld:", cursor, row, p.x, p.y);
+        for (int i = 0; i < 0x40; i += 4) {
+            __try {
+                const auto at = static_cast<const unsigned char*>(cursor) + row + i;
+                const float f = *reinterpret_cast<const float*>(at);
+                const uint32_t u = *reinterpret_cast<const uint32_t*>(at);
+                if (u && (f > 1e-4f || f < -1e-4f) && f < 1e6f && f > -1e6f) n += std::snprintf(line + n, sizeof line - n, " %.3g", f);
+                else n += std::snprintf(line + n, sizeof line - n, " %X", u);
+            } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
+            if (n > 290) break;
+        }
+        writeLine(line);
+    }
+}
+
 void caption(void* cursor, const char* label, uint32_t key) noexcept {
+    dumpCursor(cursor);
     const auto next = reinterpret_cast<Caption>(original.load());
     if (active.load(std::memory_order_relaxed) && ready.load(std::memory_order_relaxed)) {
         const int id = selected(cursor, label, key);

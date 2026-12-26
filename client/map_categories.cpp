@@ -348,6 +348,7 @@ void redraw(bool focus) {
 // Consume only our custom list events. Keep stock buttons and navigation native.
 bool handle(const uint32_t* listener, uint32_t* ev) {
     auto& s = opened;
+    trace("test: event %08X %u %08X %08X %08X %08X", ev[0], ev[1], ev[2], ev[3], ev[4], ev[5]);
     auto& nav = s.nav;
     const auto type = ev[0], index = ev[1], control = ev[2];
     if (s.drawing) return control == kMenu || control == kRows;
