@@ -104,7 +104,7 @@ Node picture(const Picture& p, double height, const char* h, Node place) {
 Node key_row(const Key& key, size_t n, bool left) {
     Box box, words;
     box.height = kRow, box.v = "TOP";
-    words.v = "CENTER";
+    words.v = "CENTER", words.h = left ? "RIGHT" : "LEFT";
     const char* style = left ? "SETTINGS_TEXT_CONTROLLER_BUTTON_ALIGN_RIGHT" : "SETTINGS_TEXT_CONTROLLER_BUTTON_ALIGN_LEFT";
     Node mark = key.picture.name.empty() ? cap(key.cap) : picture(key.picture, 60, left ? "RIGHT" : "LEFT", cell(0, 0));
     if (left)
@@ -153,7 +153,7 @@ Node span(Node node, int columns) {
 Node side(const std::string& screen, const std::string& page, const Group& g, size_t n) {
     std::vector<Node> inside;
     Box title;
-    title.h = "CENTER", title.v = "TOP";
+    title.h = "CENTER", title.v = "TOP", title.top = -16;
     inside.push_back(span(text("TXT_Title", g.title.empty() ? g.label : g.title, "MENU_SUBHEADER", title, cell(0, 0)), 5));
     if (!g.picture.name.empty() && g.picture.width) {
         inside.push_back(accent_line());
@@ -271,6 +271,10 @@ bool finish(Node& page, const std::string& name, const Sheet& sheet, std::string
     // Settings' own colours and picture over the whole screen, in place of the dark blade.
     set_visible(*blade, false);
     set_text_of(*header, "Style", "MENU_SUBHEADER");
+    if (Node* place_of = header->child("LayoutParams")) {
+        place_of->children.insert(place_of->children.begin(), value_double("topMargin", -5));
+        place_of->children.insert(place_of->children.begin(), value_double("leftMargin", -8));
+    }
     // Settings' places: the header on top, a heading over the list.
     *place->child("rows") = make("rows", {track(46), track(316), track(113), track(0), track(120), track(56)});
     if (place->child("columns")) *place->child("columns") = make("columns", {track(64), track(0), track(48)});
