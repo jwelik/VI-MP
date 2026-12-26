@@ -10834,7 +10834,7 @@ void tickBody() {
     g_carMe = me;  // spawnWorker makes the car
     g_step = "scripts";
     scripts::tick();
-    map_layout::tick();
+    map_screen::tick();
     playerbones::tick();
     pedbody::g_peds.step(now);
     native_prompts::tick();
