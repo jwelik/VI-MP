@@ -58,6 +58,8 @@ Node captionBox(const Node& label, bool left) {
         // The game gives it a fixed width; here it has to end at the cursor, so it takes its text's.
         erase(*params, "width");
         if (Node* mode = params->child("widthContentMode")) mode->set_text("CONTENT_MODE_AUTO");
+        // The game ends the left box at the cursor whatever its left margin says, so the gap is the text's own.
+        params->children.insert(params->children.begin(), rbf::value_double("rightMargin", kGap));
     }
     return rbf::make_typed("Item", "rage__fwuiPanel", {
         rbf::make("LayoutParams", {

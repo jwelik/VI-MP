@@ -5,7 +5,6 @@
 #include "native_blip_names.h"
 
 #include <windows.h>
-#include <intrin.h>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -113,31 +112,13 @@ using PutCursor = void (*)(void*, const Vec4*);                   // 0x23246D0
 using HitTest = void* (*)(void*, void*, float*);                  // 0x2324D50
 std::atomic<void*> putCursorOriginal{}, hitTestOriginal{};
 
-void testSay(const char* what, void* cursor, void* from) noexcept {  // TEST BRANCH ONLY
-    static int told = 0;
-    if (told >= 24 || !writeLine) return;
-    __try {
-        const auto* c = static_cast<const unsigned char*>(cursor);
-        const auto* f = reinterpret_cast<const float*>(c + 0xA8);
-        const auto* p = reinterpret_cast<const float*>(c + 0x140);
-        if (!*reinterpret_cast<void* const*>(c + 0x60)) return;
-        ++told;
-        char line[200];
-        std::snprintf(line, sizeof line, "test: %s from 0x%llX pointer %.0f,%.0f shown %.0f,%.0f", what,
-                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(from) - gameImage), f[0] * 3840, f[1] * 2160, p[0], p[1]);
-        writeLine(line);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {}
-}
-
 void putCursor(void* cursor, const Vec4* at) noexcept {
     reinterpret_cast<PutCursor>(putCursorOriginal.load())(cursor, at);
     restOnBlip(cursor);
-    testSay("put", cursor, _ReturnAddress());
 }
 
 // What is under the cursor is decided by the real pointer, not by the blip the cursor rests on: else it never lets go.
 void* hitTest(void* cursor, void* out, float* at) noexcept {
-    testSay("hit", cursor, _ReturnAddress());
     if (resting.load(std::memory_order_relaxed)) {
         __try {
             auto* c = static_cast<unsigned char*>(cursor);
