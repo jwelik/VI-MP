@@ -1849,6 +1849,11 @@ if not IS_SERVER then
 		if value == true then value = 'on' elseif value == false then value = 'off' end
 		return host.interface_option(tostring(option), value)
 	end
+	-- VI:MP: a page of the resource's own in the game's pause menu, in the look of Settings; nil removes it.
+	function SetPauseMenuPage(id, page)
+		if not host.pause_page then return false, 'not available' end
+		return host.pause_page(tostring(id), page)
+	end
 	local rawKeys = {}
 	function RegisterRawKeymap(name, onDown, onUp, vk)
 		rawKeys[name] = { down = onDown, up = onUp }
