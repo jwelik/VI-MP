@@ -1029,6 +1029,8 @@ std::string map_strip_test_dump(const MapRowHeap& heap, uint64_t source, uint32_
     (void)heap.read_u64(source + kMapSourceStrip, strip);
     words("strip", strip, 0x40u);
     return out;
+}
+
 bool map_marker_strip_windowed(
     const MapRowHeap& heap,
     uint64_t source,
