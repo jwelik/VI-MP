@@ -28,7 +28,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'configure failed' }
           cmake --build build/client --config Release --parallel --target vimp
           if ($LASTEXITCODE) { throw 'client build failed' }
-          cmake --build build/client --config Release --parallel --target map_catalog_test scripts_test
+          cmake --build build/client --config Release --parallel --target map_catalog_test scripts_test map_layout_test
           if ($LASTEXITCODE) { throw 'tests build failed' }
           & build/client/Release/map_catalog_test.exe
           if ($LASTEXITCODE) { throw 'map_catalog_test failed' }
@@ -37,7 +37,7 @@ jobs:
           Get-FileHash build/client/Release/vimp.dll -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: vimp-dll-final
+          name: vimp-dll-ekran
           path: build/client/Release/vimp.dll
           if-no-files-found: error
           retention-days: 14

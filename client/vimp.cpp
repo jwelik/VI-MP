@@ -7400,6 +7400,7 @@ void closeGame(const char* who) {
     TerminateProcess(GetCurrentProcess(), 0);
 }
 #include "pausemenu_rows.h"
+#include "map_layout_live.h"
 
 // A car in front of us, with us at the wheel: only for the autotest (autotest_enter). The chat's /car is gone
 // (0.3.0): a server that wants players to make cars gives them a resource for it (vimp-trainer, or its own).
@@ -10832,6 +10833,7 @@ void tickBody() {
     g_carMe = me;  // spawnWorker makes the car
     g_step = "scripts";
     scripts::tick();
+    map_layout::tick();
     playerbones::tick();
     pedbody::g_peds.step(now);
     native_prompts::tick();

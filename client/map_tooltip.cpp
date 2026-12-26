@@ -2,6 +2,7 @@
 // waypoint keep their single-line label. See docs/ENGINE-ADDRESSES.md for the call site.
 #include "map_tooltip.h"
 #include "map_hooks.h"
+#include "map_layout.h"
 #include "native_blip_names.h"
 
 #include <windows.h>
@@ -48,6 +49,15 @@ int selected(void* cursor, const char* literal, uint32_t key) noexcept {
     }
 }
 
+// Where the cursor is, for the side the caption goes on (map_layout.h).
+void place(const void* cursor) noexcept {
+    __try {
+        map_layout::cursor(*reinterpret_cast<const float*>(static_cast<const unsigned char*>(cursor) + 0x140));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        disable("disabled after a cursor access fault (+0x140)");
+    }
+}
+
 // The game copies the caption to its UI property before returning. Do not retain game strings.
 // Allow only our own formatting tokens. Keep the whole original label or use the stock path.
 bool compose(char (&out)[400], const char* literal, uint32_t key, const Detail& detail) noexcept {
@@ -67,6 +77,7 @@ bool compose(char (&out)[400], const char* literal, uint32_t key, const Detail& 
 
 void caption(void* cursor, const char* label, uint32_t key) noexcept {
     const auto next = reinterpret_cast<Caption>(original.load());
+    place(cursor);
     if (active.load(std::memory_order_relaxed) && ready.load(std::memory_order_relaxed)) {
         const int id = selected(cursor, label, key);
         Detail detail;
