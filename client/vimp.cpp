@@ -10112,7 +10112,31 @@ void gameHudOwnWrite() {
         logf("gamehud: %s could not be written: a setting may stay off after the game closes on this server", path.c_str());
 }
 
+// Test branch only: which bytes of the settings block change while an option is switched in the game's menu.
+int readSettings(uint8_t* out) {
+    __try {
+        uintptr_t base = reinterpret_cast<uintptr_t>(vimp::host::gameBase());
+        uintptr_t holder = *reinterpret_cast<uintptr_t*>(base + gamehud::kProfileHolder);
+        if (!holder) return 0;
+        uintptr_t settings = *reinterpret_cast<uintptr_t*>(holder + 8);
+        if (!settings) return 0;
+        std::memcpy(out, reinterpret_cast<const void*>(settings + gamehud::kSettingsAt), gamehud::kSettingsSize);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+void settingsProbe() {
+    static uint8_t was[gamehud::kSettingsSize], now[gamehud::kSettingsSize];
+    static bool have = false;
+    if (::vimp::gamehost::runtime_info().game_build_stamp() != gamehud::kBuild || !readSettings(now)) return;
+    if (have)
+        for (size_t i = 0; i < gamehud::kSettingsSize; ++i)
+            if (was[i] != now[i]) logf("[probe] setting +0x%03zX: %u -> %u", i, was[i], now[i]);
+    std::memcpy(was, now, sizeof was);
+    have = true;
+}
+
 void gameHudStep() {
+    settingsProbe();
     const uint8_t off = g_gamePacksOff;
     if (g_gameHudFault) return;
     if (!g_gameHudOwnRead) gameHudOwnRead();
