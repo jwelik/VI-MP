@@ -239,9 +239,8 @@ void keepLayout(const uint8_t* data, int size, const char* ext) {
 
 // The hooks: in whichever copy made them, calling the live copy through the hub.
 void __fastcall readDocument(void* context, void* out, const uint8_t* data, int size, const char* ext, void* x) {
-    if (isPauseMenu(data, size) || (size > 0 && map_layout::which(data, static_cast<size_t>(size)) != map_layout::Screen::None)) {
     keepLayout(data, size, ext);
-    if (isPauseMenu(data, size)) {
+    if (isPauseMenu(data, size) || (size > 0 && map_layout::which(data, static_cast<size_t>(size)) != map_layout::Screen::None)) {
         BuildFn build = g_hub ? g_hub->build : nullptr;
         const uint8_t* built = nullptr;
         int builtSize = 0;
