@@ -260,25 +260,6 @@ bool weaponExists(uint32_t hash) {
     return rec && readU32(static_cast<uintptr_t>(rec) + kRecType, type) && type == kTypeWeapon;
 }
 
-// The two car tools of the game, which are inventory items and no weapons: with the slim jim in the inventory the title
-// offers to open a locked door with it, with the key cloner to clone the key of a keyless car, each with its own minigame.
-constexpr uint32_t kToolSlimJim = 0xB1A3C751u;    // joaat("tool_slim_jim")
-constexpr uint32_t kToolKeyCloner = 0x80718941u;  // joaat("tool_key_cloner")
-bool carToolExists(uint32_t hash) {
-    if (g_on != 1 || (hash != kToolSlimJim && hash != kToolKeyCloner)) return false;
-    uint64_t registry = 0, rec = 0;
-    if (!readU64(g_base + kRegistry, registry) || !plausiblePtr(registry)) return false;
-    __try {
-        rec = reinterpret_cast<uint64_t (*)(uint64_t, uint32_t)>(g_base + kItemDefFind.rva)(registry, hash);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-    uint32_t type = 0;
-    const bool read = rec && readU32(static_cast<uintptr_t>(rec) + kRecType, type);
-    logf("weapon: car tool 0x%08X: %s, type 0x%08X", hash, read ? "known to the game" : "not in this game", type);
-    return read;
-}
-
 // The ped's inventory (0: none), its weapon manager.
 uint64_t inventoryOf(uint32_t id) { return id ? call1(kInventoryGet.rva, id) : 0; }
 uint64_t managerOf(uint32_t id) { return id ? call1(kWeaponMgr.rva, id) : 0; }
