@@ -203,6 +203,7 @@ void install() {
 }
 
 std::atomic<int> testRow{-1};
+std::atomic<int> testForward{1};  // Focus events of our rows given to the title: 0 none, 1 groups, 2 all.
 std::atomic<bool> testEnter{}, testBack{};
 std::vector<std::pair<uint32_t, uint32_t>> testSources;
 
@@ -437,6 +438,10 @@ bool handle(const uint32_t* listener, uint32_t* ev) {
         if (type == kFocus) {
             nav.move(index);
             if (nav.focus != index || nav.inside) redraw(nav.focus != index);
+            if (nav.focus == index && (testForward == 2 || (testForward == 1 && nav.items[index].child))) {
+                trace("test: focus of row %u given to the title", index);
+                return false;
+            }
         } else if (type == kChoose && selectable(nav.items[index].row.kind)) {
             nav.move(index);
             if (nav.enter(s.data)) redraw(true);
@@ -504,6 +509,16 @@ bool delegateArgs(void* ptr, uint64_t (&args)[3]) noexcept {
 void onInvoke(void* cell) noexcept {
     uint64_t args[3]{};
     const bool check = watching && delegateArgs(cell, args);
+    if (check) {
+        std::lock_guard guard(ui);
+        if (watching && opened.nav.root && map_heap::owner() &&
+            map_heap::supply(args[0], static_cast<uint32_t>(args[1]), static_cast<uint32_t>(args[2]))) {
+            trace("test: supplied %u..%u", unsigned(args[1]), unsigned(args[2]));
+            return;
+        }
+        if (map_heap::testSupplied < 0) trace("test: supply failed: %s", map_heap::error());
+        map_heap::testSupplied = 0;
+    }
     reinterpret_cast<Invoke>(invoke.load())(cell);
     if (!check) return;
     std::lock_guard guard(ui);
@@ -549,6 +564,7 @@ const char* test(std::string_view what, uint32_t a, uint32_t b) noexcept {
         else if (what == "clear") map_heap::testRow(0, 0, true);
         else if (what == "source") testSources.push_back({a, b});
         else if (what == "dump") testRow = int(a);
+        else if (what == "forward") testForward = int(a);
         else return "unknown";
         pending = true;
         return nullptr;

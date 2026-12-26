@@ -752,6 +752,20 @@ bool restore() noexcept {
     }), heap, heap);
 }
 
+bool supply(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
+    if (!delegate || !owner() || session.laying || (!session.writing && !session.shown)) return false;
+    Scope guard(session.laying);
+    Heap heap;
+    return attempt([&] {
+        const auto src = heap.source();
+        if (!src || !map_marker_strip_windowed(heap, src, delegate, first, end)) return false;
+        const auto result = map_marker_strip_lay(heap, src, delegate, first, end);
+        if (!result.ok) fail(result.error.c_str());
+        testSupplied = result.ok ? 1 : -1;
+        return result.ok && !heap.faulted;
+    });
+}
+
 bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept {
     if (!delegate || !owner() || session.laying || (!session.writing && !session.shown)) return false;
     Scope guard(session.laying);
@@ -775,10 +789,16 @@ std::string testDump(uint32_t index) {
     return map_strip_test_dump(heap, heap.source(), index);
 }
 bool testSource(uint32_t offset, uint32_t value) noexcept {
-    if (!owner() || offset > 0x5C || (offset & 3)) return false;
+    // One byte (a bool) and its own notice. The rest of the word stays.
+    if (!owner() || offset > 0x5F) return false;
     Heap heap;
     const auto src = heap.source();
-    return src && heap.write_u32(src + kMapVmFields + offset, value) && heap.notify_field(src + kMapVmFields + offset);
+    uint32_t word = 0;
+    const auto field = src + kMapVmFields + (offset & ~3u);
+    const unsigned shift = (offset & 3) * 8;
+    if (!src || !heap.read_u32(field, word)) return false;
+    word = (word & ~(0xFFu << shift)) | ((value & 0xFF) << shift);
+    return heap.write_u32(field, word) && heap.notify_field(src + kMapVmFields + offset);
 }
 void testRow(uint32_t offset, uint32_t value, bool clear) {
     if (clear) g_map_test_pokes.clear();
