@@ -63,6 +63,8 @@ bool show(uint32_t category, uint32_t heading, const std::vector<Row>& rows,
 // Whether the list's own button (right, E) can be pressed. The title turns it off when the player is on the list.
 bool allowEnter(bool on) noexcept;
 bool restore() noexcept; // Return just the marker list to the game.
+// Rows for a list too long for the screen, instead of the title's delegate. False: call the delegate.
+bool supply(uintptr_t delegate, uint32_t first, uint32_t end) noexcept;
 // True if the game replaced the custom strip and it needs refreshing.
 bool realize(uintptr_t delegate, uint32_t first, uint32_t end) noexcept;
 const char* error() noexcept;
