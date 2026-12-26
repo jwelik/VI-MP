@@ -5,6 +5,7 @@
 #include "native_blip_names.h"
 
 #include <windows.h>
+#include <intrin.h>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -96,13 +97,6 @@ void restOnBlip(void* cursor) noexcept {
         reinterpret_cast<ToPixels>(gameImage + 0x2324770)(owner, pointer, at);
         const float dx = blip[0] - pointer[0], dy = blip[1] - pointer[1];
         const float off = dx * dx + dy * dy;
-        static int told = 0;
-        if (told < 6 && writeLine) {
-            ++told;
-            char line[140];
-            std::snprintf(line, sizeof line, "blip at %.0f,%.0f pointer %.0f,%.0f", blip[0], blip[1], pointer[0], pointer[1]);
-            writeLine(line);
-        }
         if (!(off < 1e9f)) return;  // also not a number
         const float* to = off <= kLetGo * kLetGo ? blip : pointer;
         const auto set = reinterpret_cast<SetFloat>(gameImage + 0x23247B0);
@@ -112,6 +106,52 @@ void restOnBlip(void* cursor) noexcept {
         resting.store(false);
         if (writeLine) writeLine("the cursor no longer rests on blips: access fault");
     }
+}
+
+// The game puts the cursor where the pointer is after the caption, before it draws.
+using PutCursor = void (*)(void*, const Vec4*);                   // 0x23246D0
+using HitTest = void* (*)(void*, void*, float*);                  // 0x2324D50
+std::atomic<void*> putCursorOriginal{}, hitTestOriginal{};
+
+void testSay(const char* what, void* cursor, void* from) noexcept {  // TEST BRANCH ONLY
+    static int told = 0;
+    if (told >= 24 || !writeLine) return;
+    __try {
+        const auto* c = static_cast<const unsigned char*>(cursor);
+        const auto* f = reinterpret_cast<const float*>(c + 0xA8);
+        const auto* p = reinterpret_cast<const float*>(c + 0x140);
+        if (!*reinterpret_cast<void* const*>(c + 0x60)) return;
+        ++told;
+        char line[200];
+        std::snprintf(line, sizeof line, "test: %s from 0x%llX pointer %.0f,%.0f shown %.0f,%.0f", what,
+                      static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(from) - gameImage), f[0] * 3840, f[1] * 2160, p[0], p[1]);
+        writeLine(line);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+
+void putCursor(void* cursor, const Vec4* at) noexcept {
+    reinterpret_cast<PutCursor>(putCursorOriginal.load())(cursor, at);
+    restOnBlip(cursor);
+    testSay("put", cursor, _ReturnAddress());
+}
+
+// What is under the cursor is decided by the real pointer, not by the blip the cursor rests on: else it never lets go.
+void* hitTest(void* cursor, void* out, float* at) noexcept {
+    testSay("hit", cursor, _ReturnAddress());
+    if (resting.load(std::memory_order_relaxed)) {
+        __try {
+            auto* c = static_cast<unsigned char*>(cursor);
+            const float norm[2] = {*reinterpret_cast<float*>(c + 0xA8), *reinterpret_cast<float*>(c + 0xAC)};
+            float pointer[4]{};
+            reinterpret_cast<ToPixels>(gameImage + 0x2324770)(*reinterpret_cast<void**>(c + 0x30), pointer, norm);
+            if (pointer[0] >= -1e5f && pointer[0] <= 1e5f && pointer[1] >= -1e5f && pointer[1] <= 1e5f) {
+                const auto set = reinterpret_cast<SetFloat>(gameImage + 0x23247B0);
+                set(c + 0x140, at[0] = pointer[0]);
+                set(c + 0x144, at[1] = pointer[1]);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) { resting.store(false); }
+    }
+    return reinterpret_cast<HitTest>(hitTestOriginal.load())(cursor, out, at);
 }
 
 void caption(void* cursor, const char* label, uint32_t key) noexcept {
@@ -151,7 +191,16 @@ const char* init(uintptr_t image, uint32_t build, Log log) noexcept {
                   check(image + 0x2324770, "\x56\x57\x53\x48\x83\xec\x30\x4c\x89\xc6\x48\x89\xd7\xe8\x3e\xfc\xff\xff") &&
                   check(image + 0x23247B0, "\x45\x31\xc0\xe9\xe8\x47\x06\xfe") &&
                   check(image + 0x2325CAF, "\xe8\x4c\x8e\x75\x00"));
-    if (!resting.load() && log) log("the cursor does not rest on blips: check failed");
+    if (resting.load()) {
+        resting.store(false);
+        const char* error = map_hooks::redirect(image, build, 0x2323009, 0x2324D50, reinterpret_cast<void*>(hitTest), hitTestOriginal);
+        if (!error) error = map_hooks::detour(image, build, 0x23246D0, std::string_view("\x56\x57\x53\x48\x83\xEC\x50", 7),
+                                              reinterpret_cast<void*>(putCursor), putCursorOriginal);
+        if (error && log) log(error);
+        resting.store(!error);
+    } else if (log) {
+        log("the cursor does not rest on blips: check failed");
+    }
     if (auto error = map_hooks::redirect(image, build, 0x2325047, 0x23259A0,
                                           reinterpret_cast<void*>(caption), original)) return error;
     ready.store(true);
