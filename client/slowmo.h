@@ -20,9 +20,16 @@
 //   and nothing is read or written), the scales under 1 are set back to 1 and SET_TIME_SCALE(1) works it out again.
 // The log ("slowmo:") says which ability slots there were, each slow motion seen, which scale it came from and which
 // keys were down then, and, the first 10 times Caps Lock goes down, which of the ability's buttons the game read.
+//
+// The traffic lights' clock (lightclock.h) is kept here too: the game's timer, a u32 at game+0xABBEF40 that each frame
+// moves on by its length, is held at the same place of the lights' cycle as the server's clock. It is written only
+// while it holds what GET_GAME_TIMER answers.
 #pragma once
+#include "lightclock.h"
 
 namespace slowmo {
+
+constexpr uint32_t kTimer = 0xABBEF40;
 
 constexpr uint32_t kScales = 0x6DD88F0;  // seven floats
 constexpr uint32_t kFinal = 0x6DF5B80;   // the world's speed
@@ -56,6 +63,10 @@ struct State {
     int cinMem = 0;  // 0 not looked at, 1 camCinematicDirector bytes match, -1 another build
     float* scales = nullptr;
     float* fin = nullptr;
+    uint32_t* timer = nullptr;
+    uint32_t timerWas = 0;  // as we left it last frame
+    int lights = 0;         // 0 not held yet, 1 held at the server's, -1 left alone
+    bool lightsNear = false;
     uint8_t** cinDirSlot = nullptr;
     struct Cond {
         uint8_t* ctx;
@@ -193,6 +204,41 @@ void say(const char* fmt, ...) {
     logf("slowmo: %s%s", b, g.lines == 60 ? " (last slowmo line)" : "");
 }
 
+// The timer, checked against the native's answer; with `add`, moved.
+bool guardedTimer(uint32_t& now, int32_t add) {
+    __try {
+        now = *g.timer;
+        if (now != static_cast<uint32_t>(MISC::GET_GAME_TIMER())) return false;
+        if (add) *g.timer = now += static_cast<uint32_t>(add);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+void stepLights(uint64_t now) {
+    if (!g.timer || g.lights < 0 || !g_clock.have) return;
+    uint32_t timer = 0;
+    int32_t add = 0;
+    bool ok = guardedTimer(timer, 0);
+    const uint32_t frame = timer - g.timerWas;
+    if (ok && frame) {  // 0: paused
+        const uint32_t shared = sharedNow(now);
+        const int32_t off = lightclock::behind(timer, shared);
+        const bool first = g.lights == 0;
+        add = lightclock::correction(timer, shared, frame, first);
+        if (add) ok = guardedTimer(timer, add);
+        if (ok && first) say("the traffic lights' clock was %d ms from the server's: set to it", off);
+        const bool isNear = first || std::abs(off) <= 250;
+        if (ok && isNear != g.lightsNear && !first) say("the traffic lights' clock is %d ms from the server's%s", off, isNear ? "" : ": brought back");
+        g.lightsNear = isNear;
+        g.lights = 1;
+    }
+    if (!ok) {
+        g.lights = -1;
+        say("the game's timer is not where it is expected: each player keeps their own traffic lights");
+    }
+    g.timerWas = timer;
+}
+
 void step(Ped me, uint64_t now) {
     if (!ENTITY::DOES_ENTITY_EXIST(me)) return;
     if (!g.mem) {
@@ -201,9 +247,11 @@ void step(Ped me, uint64_t now) {
         if (g.mem == 1) {
             g.scales = reinterpret_cast<float*>(base + kScales);
             g.fin = reinterpret_cast<float*>(base + kFinal);
+            g.timer = reinterpret_cast<uint32_t*>(base + kTimer);
         }
         say("block_slowmo on: special abilities disabled%s", g.mem == 1 ? ", the world's speed held at 1" : " (another build: the time scales are not read)");
     }
+    stepLights(now);
     if (!g.cinMem) {
         auto* base = static_cast<uint8_t*>(vimp::host::gameBase());
         bool ok = base && std::memcmp(base + kGetCinDir, kGetCinDirBytes, sizeof kGetCinDirBytes) == 0 &&

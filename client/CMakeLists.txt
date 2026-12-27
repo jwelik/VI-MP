@@ -597,6 +597,10 @@ target_compile_options(crashlog_test PRIVATE /W4 /EHsc /utf-8)
 add_executable(crashwatch_test crashwatch_test.cpp)
 target_compile_options(crashwatch_test PRIVATE /W4 /EHsc /utf-8)
 
+# lightclock_test: the traffic lights' clock held at the server's (lightclock.h), no game.
+add_executable(lightclock_test lightclock_test.cpp)
+target_compile_options(lightclock_test PRIVATE /W4 /EHsc /utf-8)
+
 # pausecalc_test: the game's pause told from its clock (pausecalc.h), no game.
 add_executable(pausecalc_test pausecalc_test.cpp)
 target_compile_options(pausecalc_test PRIVATE /W4 /EHsc /utf-8)
