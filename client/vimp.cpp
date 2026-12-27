@@ -11855,6 +11855,16 @@ std::string labCommand(const std::string& cmd, int64_t a) {
         g_cfg.mirror = a != 0;
         return "ok";
     }
+    if (cmd == "timer") {
+        uint32_t t = 0;
+        const bool ok = slowmo::guardedTimer(t, static_cast<int32_t>(a));
+        return (ok ? "" : "!") + std::to_string(t) + " " + std::to_string(sharedNow(nowMs()));
+    }
+    if (cmd == "lights") {
+        slowmo::g.lights = a ? 0 : -1;
+        if (!slowmo::g.timer) return "no timer";
+        return "ok";
+    }
     if (cmd == "label") {
         const int p = gta::invoke<int>(0xA5AE6BE6FB06821Bull);
         gta::invoke<void>(0x62CFE87AB90C8339ull, p, static_cast<uint32_t>(a));
