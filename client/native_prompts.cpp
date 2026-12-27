@@ -348,6 +348,8 @@ bool ready() { return g_ready; }
 bool labText(int prompt, char* out, size_t cap) {
     uint8_t* p = g_ready ? lookup(prompt) : nullptr;
     return p && readGameString(p + kText, out, cap);
+}
+
 bool labelText(uint32_t label, std::string& out) {
     static char text[4096];  // script thread only
     if (!g_textReady || !label) return false;
