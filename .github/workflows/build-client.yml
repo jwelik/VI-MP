@@ -42,12 +42,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'pause test failed' }
           & build/client/Release/scripts_test.exe --tuning-test
           if ($LASTEXITCODE) { throw 'tuning test failed' }
+          & build/client/Release/scripts_test.exe --network-test
+          if ($LASTEXITCODE) { throw "network test failed" }
           & build/client/Release/scripts_test.exe --blip-name-test
           if ($LASTEXITCODE) { throw 'blip name test failed' }
           Get-FileHash build/client/Release/vimp.dll -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:
-          name: vimp-dll-lab2
+          name: vimp-dll-lab3
           path: build/client/Release/vimp.dll
           if-no-files-found: error
           retention-days: 14
