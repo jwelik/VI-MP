@@ -105,6 +105,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "perfdraw.h"
 #include "concore.h"
 #include "native_prompts.h"
+namespace vimp::host { void* nativeHandler(uint64_t id); }
 #include "pausemenu.h"
 #include "pausemenu_lang.h"
 #include "native_blip_names.h"
@@ -11840,6 +11841,77 @@ bool remove(int id) {
 }
 }  // namespace worldmarker
 
+// test branch only
+bool labCopy(uint8_t* to, const uint8_t* from, size_t n) {
+    __try {
+        std::memcpy(to, from, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+std::string labCommand(const std::string& cmd, int64_t a) {
+    char b[256];
+    if (cmd == "mirror") {
+        g_cfg.mirror = a != 0;
+        return "ok";
+    }
+    if (cmd == "label") {
+        const int p = gta::invoke<int>(0xA5AE6BE6FB06821Bull);
+        gta::invoke<void>(0x62CFE87AB90C8339ull, p, static_cast<uint32_t>(a));
+        const bool ok = native_prompts::labText(p, b, sizeof b);
+        gta::invoke<void>(0xB2EC30A6FF121772ull, p);
+        return ok ? b : "?";
+    }
+    if (cmd == "rebuild" || cmd == "worn") {
+        auto it = g_remotes.find(kMirrorId);
+        if (it == g_remotes.end() || !it->second.spawned) return "no mirror";
+        Ped p = it->second.ped;
+        if (cmd == "rebuild") {
+            outfit::List worn;
+            if (!osync::wears(p, worn)) return "capture failed";
+            const char* why = ometa::rebuildPed(p, [](Ped q, uint32_t h) { return osync::nCapture(q, h); });
+            return why ? why : "started";
+        }
+        outfit::List mine, copy;
+        osync::wears(PLAYER::PLAYER_PED_ID(), mine);
+        osync::wears(p, copy);
+        std::string out = "mine " + std::to_string(mine.size()) + " copy " + std::to_string(copy.size());
+        for (const auto& m : mine) {
+            bool on = false;
+            for (const auto& c : copy) on = on || c.samePiece(m);
+            snprintf(b, sizeof b, " %s%08X", on ? "" : "!", m.hash);
+            out += b;
+        }
+        return out;
+    }
+    if (cmd == "dump") {  // zrzut.txt: "<rva hex> <bytes hex>" or "n <native id hex>" a line
+        FILE* f = _fsopen((g_dir + "zrzut.txt").c_str(), "r", _SH_DENYNO);
+        FILE* o = _fsopen((g_dir + "zrzut.bin").c_str(), "wb", _SH_DENYNO);
+        FILE* t = _fsopen((g_dir + "zrzut-opis.txt").c_str(), "w", _SH_DENYNO);
+        const auto base = reinterpret_cast<const uint8_t*>(vimp::host::gameBase());
+        unsigned long long rva = 0, n = 0, at = 0;
+        while (f && o && t && std::fgets(b, sizeof b, f)) {
+            if (b[0] == 'n' && std::sscanf(b + 1, "%llx", &rva) == 1) {
+                const auto* h = static_cast<const uint8_t*>(vimp::host::nativeHandler(rva));
+                std::fprintf(t, "native %016llX game+0x%llX\n", rva, h ? static_cast<unsigned long long>(h - base) : 0ull);
+            } else if (std::sscanf(b, "%llx %llx", &rva, &n) == 2) {
+                std::fprintf(t, "range 0x%llX 0x%llX at 0x%llX\n", rva, n, at);
+                static uint8_t page[4096];
+                for (unsigned long long d = 0; d < n; d += sizeof page) {
+                    if (!labCopy(page, base + rva + d, sizeof page)) std::memset(page, 0, sizeof page);
+                    std::fwrite(page, 1, sizeof page, o);
+                    at += sizeof page;
+                }
+            }
+        }
+        if (f) std::fclose(f);
+        if (o) std::fclose(o);
+        if (t) std::fclose(t);
+        return f && o && t ? "ok" : "no zrzut.txt";
+    }
+    return "?";
+}
+
 void scriptMain() {
     loadSettings();
     loadTheme();
@@ -11916,6 +11988,7 @@ void scriptMain() {
         env.restoreTuning = vehicle_shop::restore;
         env.getTuningSlot = vehicle_shop::getSlot;
         env.getTuningKit = vehicle_shop::getKit;
+        env.lab = labCommand;
         env.setTuningPart = vehicle_shop::setPart;
         env.tuningPartSlot = vehicle_shop::slotOf;
         env.askObject = askScriptProp;

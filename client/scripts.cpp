@@ -3108,6 +3108,12 @@ int l_get_vehicle_tuning_slot(lua_State* L) {
     return 1;
 }
 
+int l_vimp_lab(lua_State* L) {
+    const std::string s = g_env.lab ? g_env.lab(luaL_checkstring(L, 1), luaL_optinteger(L, 2, 0)) : "";
+    lua_pushlstring(L, s.data(), s.size());
+    return 1;
+}
+
 int l_get_vehicle_tuning_kit(lua_State* L) {
     Entity v = entityOf(luaL_checkinteger(L, 1));
     if (!v.valid()) return tuningError(L, "invalid vehicle");
@@ -4474,6 +4480,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"ReleaseVehicleTuning", l_release_vehicle_tuning},
         {"GetVehicleTuningSlot", l_get_vehicle_tuning_slot},
         {"GetVehicleTuningKit", l_get_vehicle_tuning_kit},
+        {"VimpLab", l_vimp_lab},
         {"SetVehicleTuningPart", l_set_vehicle_tuning_part},
         {"GetTuningPartSlot", l_get_tuning_part_slot},
         {"GetVehicleDrivetrain", l_get_vehicle_drivetrain},

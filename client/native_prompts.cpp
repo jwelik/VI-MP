@@ -296,6 +296,11 @@ bool init(uintptr_t gameBase, uint32_t build, LogFn log, bool debug) {
 
 bool ready() { return g_ready; }
 
+bool labText(int prompt, char* out, size_t cap) {
+    uint8_t* p = g_ready ? lookup(prompt) : nullptr;
+    return p && readGameString(p + kText, out, cap);
+}
+
 void track(int prompt, const std::string& owner) {
     if (!prompt) return;
     g_tracked[prompt].owner = owner;

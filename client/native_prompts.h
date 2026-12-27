@@ -33,6 +33,8 @@ std::vector<int> untrackOwner(const std::string& owner);
 // Our own text on a prompt (no game label needed): false if off or the prompt is not valid.
 bool setText(int prompt, const char* utf8);
 
+bool labText(int prompt, char* out, size_t cap);
+
 // Every frame: the group, and the diagnostics.
 void tick();
 
