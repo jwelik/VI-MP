@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace map_text {
@@ -11,6 +12,8 @@ const char* init(uintptr_t image, uint32_t build) noexcept;
 uint32_t add(std::string_view text) noexcept;
 
 // Whether the title asks this module for its texts (init took hold). put() changes nothing on screen before that.
+void labTrace(bool on);  // test branch only
+std::string labTraced(uint32_t at, uint64_t base);
 bool ready() noexcept;
 
 // The game's text for a label, given by a script (AddTextEntry): the title reads it wherever it uses that label, in place of

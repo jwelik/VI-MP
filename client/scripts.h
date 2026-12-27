@@ -71,6 +71,9 @@ struct Env {
     const char* (*setDeformation)(Entity vehicle, const char* data, size_t size) = nullptr;
     // SetIdleCamEnabled / IsIdleCamEnabled: the camera that circles an idle player (slowmo.h), off unless a resource
     // turns it on; off again when that resource stops.
+    std::string (*lab)(const std::string&, int64_t) = nullptr;
+    bool (*labMem)(uint64_t at, void* data, size_t n, bool write) = nullptr;
+    uint64_t (*labCall)(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t d) = nullptr;
     void (*setIdleCamEnabled)(const std::string& resource, bool enabled) = nullptr;
     bool (*isIdleCamEnabled)() = nullptr;
     void (*idleCamResourceStopped)(const std::string& resource) = nullptr;

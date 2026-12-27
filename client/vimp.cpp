@@ -114,6 +114,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "native_blip_names.h"
 #include "native_interactions.h"
 #include "blip_legend.h"
+#include "map_text.h"
 #include "map_categories.h"
 #include "map_tooltip.h"
 #include "blip_scale.h"
@@ -12020,6 +12021,112 @@ bool remove(int id) {
 }
 }  // namespace worldmarker
 
+// test branch only
+bool labCopy(uint8_t* to, const uint8_t* from, size_t n) {
+    __try {
+        std::memcpy(to, from, n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+
+uint64_t labBase() { return reinterpret_cast<uint64_t>(vimp::host::gameBase()); }
+bool labMem(uint64_t at, void* data, size_t n, bool write) {
+    if (at < 0x10000) return false;
+    auto* p = reinterpret_cast<uint8_t*>(at);
+    return write ? labCopy(p, static_cast<uint8_t*>(data), n) : labCopy(static_cast<uint8_t*>(data), p, n);
+}
+uint64_t labCall(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    __try {
+        return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t)>(at)(a, b, c, d);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0xDEADDEAD; }
+}
+
+std::string labCommand(const std::string& cmd, int64_t a) {
+    char b[256];
+    if (cmd == "plik") {
+        std::string out;
+        if (FILE* f = _fsopen((g_dir + "lab.lua").c_str(), "rb", _SH_DENYNO)) {
+            char part[4096];
+            for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;) out.append(part, n);
+            std::fclose(f);
+        }
+        return out;
+    }
+    if (cmd == "base") return std::to_string(labBase());
+    if (cmd == "timer") return std::to_string(MISC::GET_GAME_TIMER()) + " " + std::to_string(sharedNow(nowMs()));
+    if (cmd == "trace") {
+        map_text::labTrace(a != 0);
+        return "ok";
+    }
+    if (cmd == "traced") return map_text::labTraced(static_cast<uint32_t>(a), labBase());
+    if (cmd == "scan") {  // skan.txt: every place in writable memory with this 32-bit value
+        static std::atomic<bool> busy{false};
+        if (busy.exchange(true)) return "busy";
+        std::thread([want = static_cast<uint32_t>(a), dir = g_dir] {
+            FILE* o = _fsopen((dir + "skan.txt").c_str(), "w", _SH_DENYNO);
+            static uint8_t part[1 << 20];
+            size_t found = 0;
+            uint64_t bytes = 0;
+            MEMORY_BASIC_INFORMATION m{};
+            for (const uint8_t* p = nullptr; o && found < 4000 && VirtualQuery(p, &m, sizeof m); p = static_cast<const uint8_t*>(m.BaseAddress) + m.RegionSize) {
+                if (m.State != MEM_COMMIT || (m.Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_WRITECOMBINE | PAGE_NOCACHE)) ||
+                    !(m.Protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE)))
+                    continue;
+                const auto* from = static_cast<const uint8_t*>(m.BaseAddress);
+                for (size_t d = 0; d < m.RegionSize && found < 4000; d += sizeof part) {
+                    const size_t n = (std::min)(sizeof part, m.RegionSize - d);
+                    if (from + d <= part + sizeof part && from + d + n > part) continue;
+                    if (!labCopy(part, from + d, n)) continue;
+                    bytes += n;
+                    for (size_t k = 0; k + 4 <= n; k += 4) {
+                        uint32_t x;
+                        std::memcpy(&x, part + k, 4);
+                        if (x != want) continue;
+                        std::fprintf(o, "%016llX", reinterpret_cast<unsigned long long>(from + d + k));
+                        for (int q = -16; q < 24; ++q) {
+                            const auto at = static_cast<ptrdiff_t>(k) + q * 4;
+                            uint32_t y = 0;
+                            if (at >= 0 && at + 4 <= static_cast<ptrdiff_t>(n)) std::memcpy(&y, part + at, 4);
+                            std::fprintf(o, " %08X", y);
+                        }
+                        std::fputc('\n', o);
+                        if (++found >= 4000) break;
+                    }
+                }
+            }
+            if (o) std::fprintf(o, "koniec %zu, %llu MB\n", found, static_cast<unsigned long long>(bytes >> 20)), std::fclose(o);
+            busy = false;
+        }).detach();
+        return "started";
+    }
+    if (cmd == "dump") {  // zrzut.txt: "<rva hex> <bytes hex>" or "n <native id hex>" a line
+        FILE* f = _fsopen((g_dir + "zrzut.txt").c_str(), "r", _SH_DENYNO);
+        FILE* o = _fsopen((g_dir + "zrzut.bin").c_str(), "wb", _SH_DENYNO);
+        FILE* t = _fsopen((g_dir + "zrzut-opis.txt").c_str(), "w", _SH_DENYNO);
+        const auto base = reinterpret_cast<const uint8_t*>(vimp::host::gameBase());
+        unsigned long long rva = 0, n = 0, at = 0;
+        while (f && o && t && std::fgets(b, sizeof b, f)) {
+            if (b[0] == 'n' && std::sscanf(b + 1, "%llx", &rva) == 1) {
+                const auto* h = static_cast<const uint8_t*>(vimp::host::nativeHandler(rva));
+                std::fprintf(t, "native %016llX game+0x%llX\n", rva, h ? static_cast<unsigned long long>(h - base) : 0ull);
+            } else if (std::sscanf(b, "%llx %llx", &rva, &n) == 2) {
+                std::fprintf(t, "range 0x%llX 0x%llX at 0x%llX\n", rva, n, at);
+                static uint8_t page[4096];
+                for (unsigned long long d = 0; d < n; d += sizeof page) {
+                    if (!labCopy(page, base + rva + d, sizeof page)) std::memset(page, 0, sizeof page);
+                    std::fwrite(page, 1, sizeof page, o);
+                    at += sizeof page;
+                }
+            }
+        }
+        if (f) std::fclose(f);
+        if (o) std::fclose(o);
+        if (t) std::fclose(t);
+        return f && o && t ? "ok" : "no zrzut.txt";
+    }
+    return "?";
+}
+
 void scriptMain() {
     loadSettings();
     loadTheme();
@@ -12087,6 +12194,9 @@ void scriptMain() {
         env.vehicleSign = signtext::script;
         env.getDeformation = deformationgeo::capture;
         env.setDeformation = deformationsync::set;
+        env.lab = labCommand;
+        env.labMem = labMem;
+        env.labCall = labCall;
         env.setIdleCamEnabled = slowmo::setIdleCamEnabled;
         env.isIdleCamEnabled = slowmo::isIdleCamEnabled;
         env.idleCamResourceStopped = slowmo::resourceStopped;

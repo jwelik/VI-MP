@@ -3211,6 +3211,31 @@ int l_set_vehicle_deformation(lua_State* L) {
     return 1;
 }
 
+int l_lab_read(lua_State* L) {
+    std::string s(static_cast<size_t>(luaL_checkinteger(L, 2)), 0);
+    if (!g_env.labMem || !g_env.labMem(static_cast<uint64_t>(luaL_checkinteger(L, 1)), s.data(), s.size(), false)) return 0;
+    lua_pushlstring(L, s.data(), s.size());
+    return 1;
+}
+int l_lab_write(lua_State* L) {
+    size_t n = 0;
+    const char* s = luaL_checklstring(L, 2, &n);
+    std::string t(s, n);
+    lua_pushboolean(L, g_env.labMem && g_env.labMem(static_cast<uint64_t>(luaL_checkinteger(L, 1)), t.data(), n, true));
+    return 1;
+}
+int l_lab_call(lua_State* L) {
+    lua_pushinteger(L, g_env.labCall ? static_cast<lua_Integer>(g_env.labCall(luaL_checkinteger(L, 1), luaL_optinteger(L, 2, 0), luaL_optinteger(L, 3, 0),
+                                                                              luaL_optinteger(L, 4, 0), luaL_optinteger(L, 5, 0))) : 0);
+    return 1;
+}
+
+int l_vimp_lab(lua_State* L) {
+    const std::string s = g_env.lab ? g_env.lab(luaL_checkstring(L, 1), luaL_optinteger(L, 2, 0)) : "";
+    lua_pushlstring(L, s.data(), s.size());
+    return 1;
+}
+
 int l_set_idle_cam_enabled(lua_State* L) {
     const bool enabled = lua_toboolean(L, 1) != 0;
     if (g_env.setIdleCamEnabled) g_env.setIdleCamEnabled(vmOf(L)->name, enabled);
@@ -4509,6 +4534,10 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"SetVehicleClutch", l_set_vehicle_clutch},
         {"GetVehicleDeformationData", l_get_vehicle_deformation},
         {"SetVehicleDeformationData", l_set_vehicle_deformation},
+        {"VimpLab", l_vimp_lab},
+        {"VimpLabRead", l_lab_read},
+        {"VimpLabWrite", l_lab_write},
+        {"VimpLabCall", l_lab_call},
         {"SetIdleCamEnabled", l_set_idle_cam_enabled},
         {"IsIdleCamEnabled", l_is_idle_cam_enabled},
     };

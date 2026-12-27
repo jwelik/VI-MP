@@ -67,8 +67,32 @@ bool readText(void* self, int, void* record) noexcept {
 bool unused(void*, int, void*) noexcept { return false; }
 const Method methods[]{unused, readText, unused, unused, unused, unused};
 
+// test branch only: which labels the title asks for, and from where
+struct Traced {
+    std::atomic<uint32_t> key{0};
+    std::atomic<uint32_t> times{0};
+    void* from[14]{};
+};
+Traced traced[4096];
+std::atomic<bool> tracing{false};
+void note(uint32_t key) noexcept {
+    uint32_t i = (key * 2654435761u) >> 20;
+    for (int n = 0; n < 4096; ++n, i = (i + 1) & 4095) {
+        uint32_t have = traced[i].key.load();
+        if (have == 0 && traced[i].key.compare_exchange_strong(have, key)) {
+            RtlCaptureStackBackTrace(1, 14, traced[i].from, nullptr);
+            have = key;
+        }
+        if (have == key) {
+            traced[i].times.fetch_add(1);
+            return;
+        }
+    }
+}
+
 // This also runs on UI threads. Only read immutable slots already published by the script.
 void* lookup(void* table, uint32_t key, uint8_t exact, void* found) noexcept {
+    if (tracing.load(std::memory_order_relaxed) && key) note(key);
     const uint32_t i = key - kFirst;
     Entry* entry = nullptr;
     if (i < kCapacity && i < published.load(std::memory_order_acquire) && labels[i].entry.text) entry = &labels[i].entry;
@@ -144,6 +168,27 @@ uint32_t add(std::string_view text) noexcept {
     slot.entry = {methods, slot.bytes};
     published.store(i + 1, std::memory_order_release);
     return kFirst + i;
+}
+
+void labTrace(bool on) {
+    if (on)
+        for (auto& x : traced) x.key = 0, x.times = 0;
+    tracing = on;
+}
+std::string labTraced(uint32_t at, uint64_t base) {
+    std::string out;
+    char b[64];
+    for (uint32_t i = at; i < 4096 && out.size() < 60000; ++i) {
+        if (!traced[i].key) continue;
+        snprintf(b, sizeof b, "%u %08X x%u", i, traced[i].key.load(), traced[i].times.load());
+        out += b;
+        for (void* f : traced[i].from) {
+            snprintf(b, sizeof b, " %llX", static_cast<unsigned long long>(reinterpret_cast<uint64_t>(f) - base));
+            out += b;
+        }
+        out += '\n';
+    }
+    return out;
 }
 
 bool ready() noexcept { return original.load(std::memory_order_acquire) != nullptr; }
