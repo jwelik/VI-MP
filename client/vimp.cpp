@@ -105,11 +105,8 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "perfdraw.h"
 #include "concore.h"
 #include "native_prompts.h"
-<<<<<<< HEAD
 namespace vimp::host { void* nativeHandler(uint64_t id); }
-=======
 #include "traffic_lights.h"
->>>>>>> feat/shared-lights
 #include "pausemenu.h"
 #include "pausemenu_lang.h"
 #include "native_blip_names.h"

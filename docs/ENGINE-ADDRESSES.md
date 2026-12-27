@@ -403,7 +403,6 @@ it is committed. A failed check leaves the missions (or the icons) where they ar
 
 **Not known yet:** whether the game keeps a turned off entry in a save it writes while in freeroam.
 
-<<<<<<< HEAD
 ## The game's texts (`client/native_prompts.cpp`, `labelText`)
 
 `DOES_TEXT_LABEL_EXIST` (`0x8BA6C1B45C849525`, handler `0x44BDC40`) ends in `0x1CD5270`, which takes the text lock, asks
@@ -419,7 +418,6 @@ let go.
 `GET_STREET_NAME_AT_COORD` gives no label but the joaat of the road's key; `client/street_labels.inc` has the label of each.
 
 **Check:** the signatures above. If one is missing, scripts get no texts and one line in `vimp.log` says so.
-=======
 ## Traffic lights (`client/traffic_lights.cpp`)
 
 A junction's lights are a list of phases, each with its length (0x18 bytes each from +0x758, their number at +0x754).
@@ -436,7 +434,6 @@ game.
 
 **Check:** the signature above, by `client/map_hooks.cpp`. If it does not match, one line in `vimp.log`, and each player
 has the lights of their own game.
->>>>>>> feat/shared-lights
 
 ## Literal names for script blips (`client/native_blip_names.cpp`)
 
