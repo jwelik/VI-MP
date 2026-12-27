@@ -11867,6 +11867,15 @@ std::string labCommand(const std::string& cmd, int64_t a) {
         g_cfg.mirror = a != 0;
         return "ok";
     }
+    if (cmd == "plik") {
+        std::string out;
+        if (FILE* f = _fsopen((g_dir + "lab.lua").c_str(), "rb", _SH_DENYNO)) {
+            char part[4096];
+            for (size_t n; (n = std::fread(part, 1, sizeof part, f)) > 0;) out.append(part, n);
+            std::fclose(f);
+        }
+        return out;
+    }
     if (cmd == "base") return std::to_string(labBase());
     if (cmd == "timer") {
         uint32_t t = 0;
