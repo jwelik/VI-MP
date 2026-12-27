@@ -345,11 +345,9 @@ bool init(uintptr_t gameBase, uint32_t build, LogFn log, bool debug) {
 
 bool ready() { return g_ready; }
 
-<<<<<<< HEAD
 bool labText(int prompt, char* out, size_t cap) {
     uint8_t* p = g_ready ? lookup(prompt) : nullptr;
     return p && readGameString(p + kText, out, cap);
-=======
 bool labelText(uint32_t label, std::string& out) {
     static char text[4096];  // script thread only
     if (!g_textReady || !label) return false;
@@ -367,7 +365,6 @@ uint32_t streetLabel(uint32_t code) {
     const auto* end = std::end(kStreets);
     const auto* it = std::lower_bound(std::begin(kStreets), end, code, [](const Street& s, uint32_t c) { return s.code < c; });
     return it != end && it->code == code ? it->label : 0;
->>>>>>> feat/game-text
 }
 
 void track(int prompt, const std::string& owner) {
