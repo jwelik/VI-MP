@@ -114,6 +114,7 @@ inline float speed(Entity e) { return vimp::gamehost::entity_speed(ref(e)); }
 #include "native_blip_names.h"
 #include "native_interactions.h"
 #include "blip_legend.h"
+namespace vimp::host { void* nativeHandler(uint64_t id); }  // test branch only
 #include "map_text.h"
 #include "map_categories.h"
 #include "map_tooltip.h"
