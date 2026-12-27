@@ -80,6 +80,8 @@ struct Env {
     const char* (*restoreTuning)(Entity, const tuning::Equipment&) = nullptr;
     const char* (*getTuningSlot)(Entity, uint32_t slot, uint32_t& item) = nullptr;
     std::string (*lab)(const std::string&, int64_t) = nullptr;
+    bool (*labMem)(uint64_t at, void* data, size_t n, bool write) = nullptr;
+    uint64_t (*labCall)(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t d) = nullptr;
     const char* (*getTuningKit)(Entity, uint32_t& kit, uint32_t& preset) = nullptr;
     const char* (*setTuningPart)(Entity, uint32_t slot, uint32_t item) = nullptr;
     uint32_t (*tuningPartSlot)(uint32_t item) = nullptr;  // 0: not an item

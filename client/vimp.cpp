@@ -11849,12 +11849,25 @@ bool labCopy(uint8_t* to, const uint8_t* from, size_t n) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+uint64_t labBase() { return reinterpret_cast<uint64_t>(vimp::host::gameBase()); }
+bool labMem(uint64_t at, void* data, size_t n, bool write) {
+    if (at < 0x10000) return false;
+    auto* p = reinterpret_cast<uint8_t*>(at);
+    return write ? labCopy(p, static_cast<uint8_t*>(data), n) : labCopy(static_cast<uint8_t*>(data), p, n);
+}
+uint64_t labCall(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
+    __try {
+        return reinterpret_cast<uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t)>(at)(a, b, c, d);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return 0xDEADDEAD; }
+}
+
 std::string labCommand(const std::string& cmd, int64_t a) {
     char b[256];
     if (cmd == "mirror") {
         g_cfg.mirror = a != 0;
         return "ok";
     }
+    if (cmd == "base") return std::to_string(labBase());
     if (cmd == "timer") {
         uint32_t t = 0;
         const bool ok = slowmo::guardedTimer(t, static_cast<int32_t>(a));
@@ -11999,6 +12012,8 @@ void scriptMain() {
         env.getTuningSlot = vehicle_shop::getSlot;
         env.getTuningKit = vehicle_shop::getKit;
         env.lab = labCommand;
+        env.labMem = labMem;
+        env.labCall = labCall;
         env.setTuningPart = vehicle_shop::setPart;
         env.tuningPartSlot = vehicle_shop::slotOf;
         env.askObject = askScriptProp;
