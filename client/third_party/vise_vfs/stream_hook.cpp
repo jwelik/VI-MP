@@ -685,6 +685,11 @@ std::size_t bind_pending_entries_live(StreamIndex* index,
 StreamSyncSummary sync_stream_entries(StreamIndex& index, RegisterStreamingFileFn original,
                                       EarlyAddonRetry* early_retry) noexcept;
 
+// VI:MP: the static bounds module (.zbn) answers before it can take a file: an add-on given to it at the first mount
+// faults inside the game. Its add-ons wait until the game has mounted a bounds file of its own.
+constexpr uint32_t kStaticBoundsTypeId = 6u;
+std::atomic<bool> g_static_bounds_ready{false};
+
 uint32_t* register_streaming_file_detour(uint32_t* out_str_index, uint32_t handle) {
     const StreamCall call;
     const auto original = addr_to_fn<RegisterStreamingFileFn>(reinterpret_cast<uintptr_t>(
@@ -722,6 +727,7 @@ uint32_t* register_streaming_file_detour(uint32_t* out_str_index, uint32_t handl
     uint16_t matched_raw_idx = kInvalidRawEntryIndex;
     uint32_t matched_type_id = kInvalidFileTypeId;
     std::string matched_path;
+    bool static_bounds = false;
 
     if (index->enabled() && index->has_bound_entries()) {
         index->record_register_call();
@@ -735,6 +741,7 @@ uint32_t* register_streaming_file_detour(uint32_t* out_str_index, uint32_t handl
                         game_base + kRvaFiCollectionRegistryPtr,
                         handle,
                         &meta)) {
+                    static_bounds = meta.file_type_id == kStaticBoundsTypeId;
                     if (index->lookup_override(
                             meta.file_type_id,
                             meta.hash32,
@@ -759,6 +766,7 @@ uint32_t* register_streaming_file_detour(uint32_t* out_str_index, uint32_t handl
     }
 
     uint32_t* result = original(out_str_index, effective_handle);
+    if (static_bounds) g_static_bounds_ready.store(true, std::memory_order_release);
 
     if (intercepted && index != nullptr) {
         try {
@@ -940,6 +948,11 @@ StreamSyncSummary sync_stream_entries(StreamIndex& stream_index, RegisterStreami
                 entry.raw_entry_idx == kInvalidRawEntryIndex ||
                 entry.file_type_id >= kInvalidFileTypeId) {
                 return false;
+            }
+            if (early_addons_only && entry.file_type_id == kStaticBoundsTypeId &&
+                !g_static_bounds_ready.load(std::memory_order_acquire)) {
+                ++summary.not_ready;
+                return true;
             }
             uint32_t local_idx = kInvalidLocalSlot;
             uint32_t str_index = kInvalidStrIndex;
