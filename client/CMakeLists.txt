@@ -260,6 +260,11 @@ target_include_directories(vimp_stream PRIVATE "${VISE_VFS_DIR}" "${VISE_VFS_DIR
 target_compile_definitions(vimp_stream PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_features(vimp_stream PRIVATE cxx_std_20)
 target_compile_options(vimp_stream PRIVATE /W4 /permissive- /EHsc /utf-8)
+# texture_pools_test: texture_pools.h (a server's texture banks) against a made-up game image, no game.
+add_executable(texture_pools_test texture_pools_test.cpp)
+target_compile_definitions(texture_pools_test PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_features(texture_pools_test PRIVATE cxx_std_20)
+target_compile_options(texture_pools_test PRIVATE /W4 /permissive- /EHsc /utf-8)
 
 # datadir_test: where the client keeps vimp.ini, its logs and the rest (datadir.h), no game.
 add_executable(datadir_test datadir_test.cpp)

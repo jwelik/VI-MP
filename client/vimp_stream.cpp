@@ -29,11 +29,13 @@
 
 #include "stream_hook.hpp"
 #include "stream_index.hpp"
+#include "texture_pools.h"
 
 namespace {
 
 vise_vfs::StreamIndex* g_index = nullptr;
 vise_vfs::StreamHook* g_hook = nullptr;
+texture_pools::Pools g_pools;
 std::atomic<int> g_state{0};  // 0 nothing to do, 1 waiting for the game, 2 hooked, -1 failed
 std::atomic<uint64_t> g_frames{0};
 std::mutex g_logLock;
@@ -55,7 +57,7 @@ void logLine(const std::string& s) {
 void onEvent(vise_vfs::StreamEventKind kind, const char* name, const char* detail, void*) noexcept {
     // Bound is one line a file: only the first few, the rest go in the summary.
     static std::atomic<int> bound{0};
-    if (kind == vise_vfs::StreamEventKind::Bound && bound.fetch_add(1) >= 20) return;
+    if (kind == vise_vfs::StreamEventKind::Bound && bound.fetch_add(1) >= 60) return;
     try {
         logLine(std::string("stream: ") + vise_vfs::stream_event_kind_name(kind) + " " + (name ? name : "") +
                 (detail && *detail ? std::string(": ") + detail : std::string()));
@@ -101,12 +103,20 @@ void watcher() {
 }
 
 void begin() {
-    const std::wstring dir = envW(L"VIMP_STREAM_DIR");
-    if (dir.empty()) return;
+    // TEST ONLY: files of our own from %APPDATA%\\ViMP\\client\\stream-test when the server streams none.
+    std::wstring dir = envW(L"VIMP_STREAM_DIR");
+    if (dir.empty()) {
+        const std::wstring app = envW(L"APPDATA");
+        const std::filesystem::path own = std::filesystem::path(app) / L"ViMP" / L"client" / L"stream-test";
+        std::error_code none;
+        if (app.empty() || !std::filesystem::is_directory(own, none)) return;
+        dir = own.wstring();
+    }
     const std::filesystem::path root(dir);
     std::error_code ec;
     // ...\cache\stream\servers\<server>\<revision>: the log goes beside `servers`.
-    g_logPath = (root.parent_path().parent_path().parent_path() / L"vimp_stream.log").wstring();
+    g_logPath = (root.filename() == L"stream-test" ? root.parent_path() / L"vimp_stream.log"
+                                                    : root.parent_path().parent_path().parent_path() / L"vimp_stream.log").wstring();
     if (!std::filesystem::is_directory(root, ec)) {
         logLine("stream: VIMP_STREAM_DIR is not a folder");
         return;
@@ -117,7 +127,11 @@ void begin() {
     logLine("stream: " + std::to_string(st.file_count) + " files (" + std::to_string(st.total_bytes / 1024) + " KB) in " +
             root.string() + (st.skipped_long_paths ? ", " + std::to_string(st.skipped_long_paths) + " with too long a path left out" : "") +
             (st.skipped_symlinks ? ", " + std::to_string(st.skipped_symlinks) + " links left out" : ""));
-    if (!st.file_count) return;
+    size_t banks = 0;
+    for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".ttpf") == 0) banks += g_pools.add(it->path());
+    if (banks) logLine("textures: " + std::to_string(banks) + " bank(s) wait for the game");
+    if (!st.file_count && !banks) return;
     g_hook->register_addons_at_next_mount();
     g_state = 1;
     std::thread(watcher).detach();
@@ -130,6 +144,7 @@ int streamfiles::sync() {
     if (s != 2) return s;
     const uint64_t f = g_frames.fetch_add(1) + 1;
     if (f == 1 || f % 60 == 0) {
+        g_pools.tick(g_hook->game_base(), &logLine);
         const auto c = g_index->state_counts();
         if (c.pending > 0 || c.bound_to_raw > 0) {
             const auto r = g_hook->sync_pending_on_main_thread();
