@@ -130,6 +130,15 @@ void begin() {
     size_t banks = 0;
     for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
         if (it->is_regular_file(ec) && _wcsicmp(it->path().extension().c_str(), L".ttpf") == 0) banks += g_pools.add(it->path());
+    // TEST ONLY: with files from a server, the texture banks still come from the stream-test folder (#769 is not in a release).
+    if (root.filename() != L"stream-test") {
+        const std::wstring app = envW(L"APPDATA");
+        const std::filesystem::path own = std::filesystem::path(app) / L"ViMP" / L"client" / L"stream-test";
+        std::error_code none;
+        if (!app.empty() && std::filesystem::is_directory(own, none))
+            for (std::filesystem::directory_iterator it(own, none), end; !none && it != end; it.increment(none))
+                if (it->is_regular_file(none) && _wcsicmp(it->path().extension().c_str(), L".ttpf") == 0) banks += g_pools.add(it->path());
+    }
     if (banks) logLine("textures: " + std::to_string(banks) + " bank(s) wait for the game");
     if (!st.file_count && !banks) return;
     g_hook->register_addons_at_next_mount();
